@@ -376,7 +376,8 @@ compare the scribes as a whole, prompt included.
 On Linux (WSL2, x86_64, CPU, 24 threads), `experiments/primock57/openscribe_smoke.toml`
 ran end to end on `day1_consultation01` and `day1_consultation03`, with OpenScribe
 0.1.1 at commit `f70a8d6`, pywhispercpp 1.5.1, Prism llama-server b10787, and Node
-26.13.1. Both succeeded. Other jobs shared the machine, so times are indicative:
+26.13.1. Both succeeded, and a second run gave the same transcripts and notes. Other
+jobs shared the machine, so times are indicative:
 
 | Consultation | Time | Transcription | Note | WER | Note words | SOAP notes written |
 | --- | --- | --- | --- | --- | --- | --- |
