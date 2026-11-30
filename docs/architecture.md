@@ -188,7 +188,8 @@ With one pipeline per run, nothing needs orchestrating. `manifest.json` records 
 
 A scribe that can't be imported at all runs as a process the pipeline owns. Berta
 configures itself at import and pins its own Python, so its pipeline starts a worker
-in Berta's environment and talks to it over stdin and stdout.
+in Berta's environment and talks to it over stdin and stdout. Open Medical Scribe is
+a Node.js server, so its pipeline starts the server and calls its HTTP routes.
 
 ## Language
 
@@ -224,6 +225,7 @@ src/scribe_eval/
 │   ├── __init__.py   # factory
 │   ├── base.py       # the interface
 │   ├── berta/        # runs Berta in its own environment, through a worker
+│   ├── open_medical_scribe/  # runs Open Medical Scribe's Node server
 │   └── scribnic/     # the only code that imports Scribnic
 ├── datasets/
 │   ├── prepared.py   # common format and its loader

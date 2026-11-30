@@ -15,6 +15,21 @@ def _cpu_seconds(process: psutil.Process) -> float:
     return times.user + times.system + times.children_user + times.children_system
 
 
+def _children_rss(process: psutil.Process) -> int:
+    """Total resident memory of a process's descendants that are still alive."""
+    total = 0
+    try:
+        children = process.children(recursive=True)
+    except psutil.Error:
+        return 0
+    for child in children:
+        try:
+            total += child.memory_info().rss
+        except psutil.Error:
+            continue
+    return total
+
+
 class ProcessSampler:
     """Sample owned processes on a background thread for the length of one sample.
 
@@ -27,14 +42,19 @@ class ProcessSampler:
         process_ids: dict[str, int],
         *,
         interval_seconds: float = 0.25,
+        include_children: bool = False,
     ) -> None:
         """Choose what to sample.
 
         Args:
             process_ids: Each process's PID by its display name.
             interval_seconds: Time between memory samples.
+            include_children: Add the memory of each process's live children to its
+                own, for servers that run a tool per request. CPU time always
+                includes children that finished.
         """
         self.interval_seconds = interval_seconds
+        self.include_children = include_children
         self._processes = {
             name: psutil.Process(pid) for name, pid in process_ids.items()
         }
@@ -94,6 +114,8 @@ class ProcessSampler:
                 rss = process.memory_info().rss
             except psutil.Error:
                 continue
+            if self.include_children:
+                rss += _children_rss(process)
             self._samples[name].append((seconds, rss))
             total += rss
         self._sums.append(total)

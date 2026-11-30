@@ -12,6 +12,8 @@ break interfaces.
 - Linux, WSL2 x86_64: Berta AI Scribe on the 2-consultation PriMock57 smoke run.
 - macOS 15.6, Apple M3 Ultra: Berta AI Scribe on all 57 PriMock57 consultations, no
   failed rows.
+- Linux, WSL2 x86_64: Open Medical Scribe on the 2-consultation PriMock57 smoke run,
+  twice, on a loaded CPU; one note per run failed at its 60 s note limit.
 
 ### Added
 
@@ -22,6 +24,15 @@ break interfaces.
 - `scripts/setup_berta.sh` installs Berta's environment and links the models on
   Linux and macOS, and `experiments/primock57/berta_smoke.toml` and
   `berta_full.toml` run PriMock57 with Scribnic's metrics.
+- Open Medical Scribe pipeline, `type = "open_medical_scribe"`: its Node.js server's
+  transcription and note routes, with whisper.cpp and Whisper small for speech and
+  Scribnic's note model on llama-server. Every provider is set explicitly; a mock
+  provider stops the run, and the server's placeholder, raw, and keyword-fallback
+  notes fail their sample. `scripts/setup_open_medical_scribe.sh` and
+  `experiments/primock57/open_medical_scribe_smoke.toml` and
+  `open_medical_scribe_full.toml` set it up and run PriMock57.
+- `ProcessSampler` can count the memory of a process's children, for servers that run
+  a tool per request.
 
 ### Changed
 

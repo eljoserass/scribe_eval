@@ -1,0 +1,21 @@
+# Open Medical Scribe on all consultations. Expect hours on CPU; meant for a server.
+# Same metrics as scribnic_full.toml. scripts/setup_open_medical_scribe.sh makes
+# vendor/open-medical-scribe.
+# Kind: hybrid, Open Medical Scribe with Scribnic's models (docs/pipelines.md).
+name = "open-medical-scribe-primock57-full"
+
+[pipeline]
+type = "open_medical_scribe"
+scribe_directory = "../../vendor/open-medical-scribe/open-medical-scribe"
+llama_server = "../../vendor/open-medical-scribe/llama-server"
+note_model = "../../vendor/open-medical-scribe/Ternary-Bonsai-2-2B-PQ2_0.gguf"
+whisper_cli = "../../vendor/open-medical-scribe/whisper-cli"
+whisper_model = "../../vendor/open-medical-scribe/ggml-small-q8_0.bin"
+note_style = "soap"
+language = "en"
+
+[[datasets]]
+name = "primock57"
+split = "all"
+input = "audio"
+metrics = ["transcription", "note_format", "note_reference", "resources"]
