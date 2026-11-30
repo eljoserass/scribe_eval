@@ -12,6 +12,7 @@ break interfaces.
 - Linux, WSL2 x86_64: Berta AI Scribe on the 2-consultation PriMock57 smoke run.
 - macOS 15.6, Apple M3 Ultra: Berta AI Scribe on all 57 PriMock57 consultations, no
   failed rows.
+- Linux, WSL2 x86_64: OpenScribe on the 2-consultation PriMock57 smoke run.
 
 ### Added
 
@@ -22,6 +23,13 @@ break interfaces.
 - `scripts/setup_berta.sh` installs Berta's environment and links the models on
   Linux and macOS, and `experiments/primock57/berta_smoke.toml` and
   `berta_full.toml` run PriMock57 with Scribnic's metrics.
+- OpenScribe pipeline, `type = "openscribe"`: OpenScribe's own Whisper server,
+  transcription client, and note generator, run through a Node bridge, with Whisper
+  small and the note model and llama-server Scribnic's English workflow uses.
+  Telemetry covers all three processes, phases, and tokens.
+- `scripts/setup_openscribe.sh` installs OpenScribe's Node packages and Whisper server
+  environment and links the models, and `experiments/primock57/openscribe_smoke.toml`
+  and `openscribe_full.toml` run PriMock57 with Scribnic's metrics.
 
 ### Changed
 

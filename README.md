@@ -2,8 +2,9 @@
 
 An evaluation harness for clinical scribes. It runs a scribe over datasets, scores
 what comes out, and keeps every run resumable. Any scribe can plug in by implementing
-one interface; [Scribnic](../scribnic) and
-[Berta AI Scribe](https://github.com/phairlab/berta-ai-scribe) are built in.
+one interface; [Scribnic](../scribnic),
+[Berta AI Scribe](https://github.com/phairlab/berta-ai-scribe), and
+[OpenScribe](https://github.com/sammargolis/OpenScribe) are built in.
 
 A digital scribe listens to a consultation and drafts a note, usually SOAP, that a
 clinician checks and files. It looks like a meeting summarizer, with three
@@ -72,6 +73,16 @@ own environment and links the models.
 scripts/setup_berta.sh               # all 57 consultations; pass a number for fewer
 uv run scribe-eval run experiments/primock57/berta_smoke.toml
 uv run scribe-eval compare runs/<scribnic-run> runs/<berta-run>
+```
+
+OpenScribe runs them too, with the same models and its SOAP template. It needs Node,
+pnpm, and the Scribnic checkout; its script installs OpenScribe's packages and its
+Whisper server's environment, and links the models.
+[OpenScribe](docs/pipelines.md#openscribe) lists what differs from Scribnic.
+
+```bash
+scripts/setup_openscribe.sh          # all 57 consultations; pass a number for fewer
+uv run scribe-eval run experiments/primock57/openscribe_smoke.toml
 ```
 
 TEME-v1 is the Spanish dataset: 90 consultations with TTS audio and no reference notes.

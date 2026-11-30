@@ -1,0 +1,25 @@
+# OpenScribe on two consultations, to check a machine before the full run.
+# Same metrics as scribnic_smoke.toml. scripts/setup_openscribe.sh makes
+# vendor/openscribe. Whisper small and the note model match Scribnic's
+# whisper_small_bonsai_en; see docs/pipelines.md for what still differs.
+# Kind: hybrid, OpenScribe with Scribnic's models (docs/pipelines.md).
+name = "openscribe-primock57-smoke"
+
+[pipeline]
+type = "openscribe"
+openscribe_directory = "../../vendor/openscribe/openscribe"
+llama_server = "../../vendor/openscribe/llama-server"
+note_model = "../../vendor/openscribe/Ternary-Bonsai-2-2B-PQ2_0.gguf"
+whisper_models_directory = "../../vendor/openscribe/whisper-models"
+whisper_model = "small-q8_0"
+# PriMock57 consultations are problem visits; OpenScribe's default note type,
+# History and Physical, has no assessment or plan.
+visit_type = "problem_visit"
+
+[[datasets]]
+name = "primock57"
+split = "all"
+input = "audio"
+limit = 2
+seed = 42
+metrics = ["transcription", "note_format", "note_reference", "resources"]
