@@ -188,7 +188,8 @@ With one pipeline per run, nothing needs orchestrating. `manifest.json` records 
 
 A scribe that can't be imported at all runs as a process the pipeline owns. Berta
 configures itself at import and pins its own Python, so its pipeline starts a worker
-in Berta's environment and talks to it over stdin and stdout.
+in Berta's environment and talks to it over stdin and stdout. OpenScribe is TypeScript,
+so its pipeline runs OpenScribe's compiled packages in a Node bridge, the same way.
 
 ## Language
 
@@ -224,6 +225,7 @@ src/scribe_eval/
 │   ├── __init__.py   # factory
 │   ├── base.py       # the interface
 │   ├── berta/        # runs Berta in its own environment, through a worker
+│   ├── openscribe/   # runs OpenScribe's servers and a Node bridge
 │   └── scribnic/     # the only code that imports Scribnic
 ├── datasets/
 │   ├── prepared.py   # common format and its loader

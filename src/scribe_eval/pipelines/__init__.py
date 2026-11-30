@@ -10,6 +10,7 @@ __all__ = ["Pipeline", "PipelineResult", "Timeline", "create_pipeline"]
 _BUILT_IN = {
     "berta": "scribe_eval.pipelines.berta:BertaPipeline",
     "scribnic": "scribe_eval.pipelines.scribnic:ScribnicPipeline",
+    "openscribe": "scribe_eval.pipelines.openscribe:OpenScribePipeline",
 }
 
 
