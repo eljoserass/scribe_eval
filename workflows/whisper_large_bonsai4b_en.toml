@@ -21,8 +21,8 @@ source = "speech"
 
 [steps.note.model_settings]
 temperature = 0.0
-# PriMock57's longest transcript has about 15,000 characters; the 8192-token context fits it.
-max_input_chars = 16000
+# No character limit: the 8192-token context is the real limit.
+max_input_chars = 1000000
 
 # Keep the shared prompt, but not earlier transcripts.
 [steps.note.runtime_settings.server_options]

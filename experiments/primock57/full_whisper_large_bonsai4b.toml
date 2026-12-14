@@ -1,6 +1,6 @@
 # All consultations: Whisper large-v3 Q5_0, then Bonsai 4B.
 # Compare with full_whisper_small_bonsai4b.toml to see what the larger speech model changes.
-# Kind: tuned: Bonsai 4B, with the input limit raised to 16,000 characters.
+# Kind: tuned: Bonsai 4B, without the input character limit.
 name = "primock57-full-whisper_large_bonsai4b"
 
 [pipeline]
