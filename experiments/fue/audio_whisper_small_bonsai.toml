@@ -1,0 +1,18 @@
+# The 3 synthetic Egyptian Arabic (FUE) recordings (text-to-speech): Whisper small Q8_0, then Bonsai 2B.
+# Compare with reference_bonsai.toml on the same 3 recordings for what transcription errors cost the note.
+# Kind: same template, temperature 0, 8192-token context and no input character limit in every run.
+name = "fue-audio-whisper_small_bonsai"
+
+[pipeline]
+type = "scribnic"
+workflow = "../../workflows/whisper_small_bonsai_ar.toml"
+
+# The notes are English; Flesch otherwise reads the dataset language (ar).
+[metric_settings.flesch_reading_ease]
+language = "en"
+
+[[datasets]]
+name = "fue_eg_synthetic_audio"
+split = "all"
+input = "audio"
+metrics = ["transcription", "note_format", "resources"]

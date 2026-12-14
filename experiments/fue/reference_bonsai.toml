@@ -1,19 +1,23 @@
-# All 24 synthetic Egyptian Arabic dialogues: the written transcript, without speaker labels, straight to Qwen3.5 4B Q4_K_M.
+# All 24 synthetic Egyptian Arabic (FUE) dialogues: the written transcript, without speaker labels, straight to Bonsai 2B.
 # No reference notes exist yet; each sample's metadata keeps its case card's reference fields.
 # Kind: same template, temperature 0, 8192-token context and no input character limit in every run.
-name = "egypt-reference_qwen35_4b"
+name = "fue-reference_bonsai"
 
 [pipeline]
 type = "scribnic"
-workflow = "../../workflows/whisper_small_qwen35_4b_ar.toml"
+workflow = "../../workflows/whisper_small_bonsai_ar.toml"
+
+# The notes are English; Flesch otherwise reads the dataset language (ar).
+[metric_settings.flesch_reading_ease]
+language = "en"
 
 [[datasets]]
-name = "egypt_synthetic"
+name = "fue_eg_synthetic"
 split = "all"
 input = "transcript"
-# The resources group minus the real-time factors, which need audio.
+# Note format, and the resources group minus the real-time factors, which need audio.
 metrics = [
-  "note_words", "compression_ratio",
+  "note_format",
   "elapsed_seconds", "peak_rss_bytes", "phase_seconds", "process_peak_rss_bytes",
   "process_cpu_cores", "prefill_tokens_per_second", "generation_tokens_per_second",
   "prompt_tokens", "completion_tokens",

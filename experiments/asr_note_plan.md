@@ -1,4 +1,4 @@
-# Speech and note models on PriMock57 and synthetic Egyptian Arabic
+# Speech and note models on PriMock57 and FUE's synthetic Egyptian Arabic
 
 Goal: compare how much the pipeline degrades in Egyptian Arabic and in English with
 the same models and settings, and separate what transcription errors cost the note
@@ -12,7 +12,7 @@ from what the note model does.
 - Temperature 0, top-p 0.8, top-k 20, presence penalty 1.5, seed 42, 768 output tokens,
   thinking off (the presets' values, identical for the three note models).
 - 8192-token context and no input character limit.
-- Whisper's language is set: `en` for PriMock57, `ar` for the Egyptian data.
+- Whisper's language is set: `en` for PriMock57, `ar` for the FUE data.
 - With `input = "transcript"`, the reference transcript reaches the note model without
   speaker labels, and the speech step doesn't run.
 
@@ -33,13 +33,13 @@ from what the note model does.
 
 Metrics: `transcription` (audio runs), `note_format`, `note_reference`, `resources`.
 
-### Synthetic Egyptian Arabic (`experiments/egypt/`)
+### Synthetic Egyptian Arabic from FUE (`experiments/fue/`)
 
-Two datasets, made by `scripts/prepare_egypt_synthetic.py`:
+Two datasets from Future University in Egypt's materials (see `docs/datasets.md`):
 
-- `egypt_synthetic`: the 24 written dialogues (8 case cards x 3 doctor and patient
+- `fue_eg_synthetic`: the 24 written dialogues (8 case cards x 3 doctor and patient
   pairs). Transcript runs.
-- `egypt_synthetic_audio`: the 3 of them voiced by text-to-speech (`eg_s01_p1`,
+- `fue_eg_synthetic_audio`: the 3 of them voiced by text-to-speech (`eg_s01_p1`,
   `eg_s04_p2`, `eg_s07_p3`). Audio runs.
 
 | Input | Bonsai 2B | Bonsai 4B | Qwen3.5 4B |
@@ -48,7 +48,8 @@ Two datasets, made by `scripts/prepare_egypt_synthetic.py`:
 | Whisper small (3) | `audio_whisper_small_bonsai` | `audio_whisper_small_bonsai4b` | `audio_whisper_small_qwen35_4b` |
 | Whisper large-v3 (3) | `audio_whisper_large_bonsai` | `audio_whisper_large_bonsai4b` | `audio_whisper_large_qwen35_4b` |
 
-Metrics: `transcription` (audio runs), `note_words`, `compression_ratio` and resources.
+Metrics: `transcription` (audio runs), `note_format` with Flesch set to English, and
+resources.
 There are no reference notes yet, so `note_reference` doesn't apply; each sample's
 metadata keeps its case card's reference fields for a field metric.
 
@@ -56,25 +57,24 @@ metadata keeps its case card's reference fields for a field metric.
 
 1. **Note model:** columns of one row, same input.
 2. **What transcription costs the note, within a language:** the audio rows against the
-   reference transcript row, same note model. PriMock57 on 57 consultations; Egyptian
-   Arabic on the 3 recordings, whose dialogues are also in the 24.
+   reference transcript row, same note model. PriMock57 on 57 consultations; FUE's
+   Egyptian Arabic on the 3 recordings, whose dialogues are also in the 24.
 3. **Arabic against English:** the size of comparison 2 in each language, and
    reference-free note measures (failures, length, compression). Note content can't be
    compared across datasets until both have the same kind of reference.
 
 ## Caveats
 
-- The Egyptian audio is text-to-speech and the dialogues are written, not recorded.
+- The FUE audio is text-to-speech and the dialogues are written, not recorded.
   Their repository says not to report scores on them as results
   (`audio/synthetic/README.md`). Three recordings are anecdotes.
-- PriMock57 is real speech recorded per speaker and mixed; the Egyptian audio is one
+- PriMock57 is real speech recorded per speaker and mixed; the FUE audio is one
   synthetic track. Speech quality differs as well as language.
-- Arabic WER uses scribe_eval's default normalization, not the Egyptian repository's
-  `scripts/arabic_normalize.py`.
-- Flesch reading ease is left out for Egyptian Arabic: it uses the dataset language
-  and raises for `ar`, although the note is English.
+- Arabic WER and CER use FUE's normalization rules (`src/scribe_eval/metrics/arabic.py`).
+  FUE's own CER drops spaces; ours counts them. WER across languages is not comparable:
+  Arabic attaches clitics to words.
 - Whisper large-v3 runs as Q5_0 and small as Q8_0; those are Scribnic's presets.
-- The Egyptian repository states no licence: keep the converted data and per-sample
+- FUE's repository states no licence: keep the converted data and per-sample
   outputs local.
 
 ## Run on the Mac Studio
@@ -82,11 +82,11 @@ metadata keeps its case card's reference fields for a field metric.
 ```bash
 git fetch && git checkout exp/primock57-asr-note && git -C ../scribnic pull
 uv run scribe-eval prepare primock57
-git clone https://github.com/Mohamed19590/spanish-project ../spanish-project
-uv run python scripts/prepare_egypt_synthetic.py ../spanish-project
-for e in experiments/egypt/*.toml experiments/primock57/full_*.toml; do
+uv run scribe-eval prepare fue_eg_synthetic
+uv run scribe-eval prepare fue_eg_synthetic_audio
+for e in experiments/fue/*.toml experiments/primock57/full_*.toml; do
   uv run scribe-eval run "$e"
 done
 ```
 
-The Egyptian runs are short (3 recordings, 24 dialogues) and go first.
+The FUE runs are short (3 recordings, 24 dialogues) and go first.
