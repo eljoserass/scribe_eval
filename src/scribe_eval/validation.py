@@ -42,7 +42,9 @@ def plan_dataset(
 
     Returns:
         The plan. A metric the pipeline cannot satisfy, or one that declares
-        `languages` without the dataset's, is listed as not applicable.
+        `languages` without the language it reads, is listed as not applicable. That
+        language is the metric's `language` setting if it has one, such as English
+        notes on Arabic consultations, and the dataset's otherwise.
 
     Raises:
         ValueError: If the dataset lacks the input or a reference a metric needs,
@@ -68,14 +70,14 @@ def plan_dataset(
                     f"which dataset {dataset.name!r} does not have."
                 )
         missing = [k for k in metric.requires.predicted if not satisfies(produced, k)]
+        language = getattr(metric, "language", None) or dataset.language
         if missing:
             not_applicable[metric.name] = (
                 f"the pipeline does not produce {', '.join(missing)} from {entry.input}"
             )
-        elif hasattr(metric, "languages") and dataset.language not in metric.languages:
+        elif hasattr(metric, "languages") and language not in metric.languages:
             not_applicable[metric.name] = (
-                f"the metric supports {', '.join(metric.languages)}, "
-                f"not {dataset.language}"
+                f"the metric supports {', '.join(metric.languages)}, not {language}"
             )
         else:
             planned.append(metric)

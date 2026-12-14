@@ -20,7 +20,7 @@ class ErrorRate:
     name: str
     align: Callable
     group: str = "transcription"
-    version: int = 2
+    version: int = 3
     requires: Requires = Requires(("transcript",), ("transcript",))
 
     def score(self, prediction: Prediction, sample: Sample) -> Score | None:

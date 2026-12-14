@@ -151,7 +151,7 @@ class ClinicalBertScore:
 
     name: str = "clinical_bertscore"
     group: str = "transcription_semantic"
-    version: int = 2
+    version: int = 3
     requires: Requires = Requires(("transcript",), ("transcript",))
 
     # Settings, from [metric_settings.clinical_bertscore].

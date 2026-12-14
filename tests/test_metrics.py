@@ -3,7 +3,7 @@
 import unittest
 
 from scribe_eval.artifacts import DiarizedTranscript, Note, Segment, Transcript
-from scribe_eval.metrics import METRICS, resolve_metrics
+from scribe_eval.metrics import METRICS, configure_metrics, resolve_metrics
 from scribe_eval.metrics.text import normalize_text
 from scribe_eval.telemetry import ModelUsage, Phase, ProcessUsage, SampleTelemetry
 from scribe_eval.types import Prediction, Sample, Score
@@ -46,6 +46,46 @@ class TextTests(unittest.TestCase):
 
     def test_unknown_languages_keep_digits(self):
         self.assertEqual(normalize_text("abc 3", "xx"), "abc 3")
+
+
+class ArabicTextTests(unittest.TestCase):
+    """FUE's rules for Egyptian Arabic with English terms, applied for `ar`."""
+
+    def test_letter_variants_become_one_form(self):
+        self.assertEqual(
+            normalize_text("أنا إبراهيم آمنة ٱلقاهرة مستشفى مدرسة", "ar"),
+            "انا ابراهيم امنه القاهره مستشفي مدرسه",
+        )
+
+    def test_harakat_tatweel_and_presentation_forms_go(self):
+        self.assertEqual(normalize_text("أَحْمَدُ مـــرحبا ﻻ", "ar"), "احمد مرحبا لا")
+
+    def test_digits_become_western_and_keep_a_decimal_point(self):
+        self.assertEqual(
+            normalize_text("حرارة ٣٧٫٥ وضغط ۱۲۰/٨٠، و 2.5 mg.", "ar"),
+            "حراره 37.5 وضغط 120 80 و 2.5 mg",
+        )
+
+    def test_english_terms_are_lowercased_without_punctuation(self):
+        self.assertEqual(
+            normalize_text("Okay، خد Concor_5 (BP) كويس؟", "ar"),
+            "okay خد concor 5 bp كويس",
+        )
+
+    def test_transcription_tags_go_and_their_words_stay(self):
+        self.assertEqual(
+            normalize_text("<UNSURE>ضغط</UNSURE> <UNIN/> <pii /> عالي", "ar"),
+            "ضغط عالي",
+        )
+
+    def test_wer_ignores_spelling_variants(self):
+        reference = Transcript.from_text("أنا جاي متابعة ضغط، BP عالي.")
+        arabic = Sample("s", "all", "ar", {"transcript": reference})
+        score = METRICS["wer"].score(
+            prediction(transcript=Transcript.from_text("انا جاى متابعه ضغط bp عالى")),
+            arabic,
+        )
+        self.assertEqual(score.value, 0.0)
 
 
 class TranscriptionTests(unittest.TestCase):
@@ -226,6 +266,35 @@ class NoteQualityTests(unittest.TestCase):
             sample(),
         )
         self.assertGreater(easy.value, hard.value)
+
+    def test_flesch_does_not_apply_without_a_formula_for_the_language(self):
+        arabic = Sample("s", "all", "ar", {})
+        note = prediction(note=Note("The cat sat. It ran."))
+        self.assertIsNone(METRICS["flesch_reading_ease"].score(note, arabic))
+
+    def test_flesch_scores_english_notes_on_arabic_consultations_when_told(self):
+        settings = {"flesch_reading_ease": {"language": "en"}}
+        metric = configure_metrics(settings, judge=None)["flesch_reading_ease"]
+        note = prediction(note=Note("The cat sat. It ran."))
+        arabic = metric.score(note, Sample("s", "all", "ar", {}))
+        english = METRICS["flesch_reading_ease"].score(note, sample())
+        self.assertEqual(arabic, english)
+        self.assertEqual(metric.describe("ar"), {"language": "en"})
+
+    def test_flesch_rejects_a_language_it_cannot_score(self):
+        metric = METRICS["flesch_reading_ease"]
+        with self.assertRaisesRegex(ValueError, "not 'ar'"):
+            metric.with_settings({"language": "ar"})
+        with self.assertRaisesRegex(ValueError, "Unknown settings"):
+            metric.with_settings({"lang": "en"})
+
+    def test_flesch_has_a_formula_for_every_language_it_declares(self):
+        metric = METRICS["flesch_reading_ease"]
+        note = prediction(note=Note("The cat sat. It ran."))
+        for language in metric.languages:
+            with self.subTest(language=language):
+                score = metric.score(note, Sample("s", "all", language, {}))
+                self.assertIsInstance(score.value, float)
 
 
 class DiarizationTests(unittest.TestCase):

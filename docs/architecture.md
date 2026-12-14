@@ -110,7 +110,10 @@ Runs before any model loads. What a pipeline produces comes from `produces()`.
 | Pipeline doesn't accept the input | Error |
 | Pipeline doesn't produce the artifact, like WER on audio-to-note | `n/a`, with the reason |
 | A transcript goes in and WER is requested | `n/a`, with the reason |
-| The metric's `languages` exclude the dataset's, like NegBLEURT on Spanish | `n/a`, with the reason |
+| The metric's `languages` exclude the one it reads, like NegBLEURT on Spanish | `n/a`, with the reason |
+
+A metric reads the dataset's language unless it has a `language` setting, as
+`flesch_reading_ease` does for notes in another language than the consultation.
 
 ## Isolation
 

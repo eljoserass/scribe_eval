@@ -1,8 +1,9 @@
 # Datasets
 
 Reviewed in November 2026. PriMock57 figures were measured from its repository;
-TEME-v1 figures from an inspection of its ZIP in October 2026. The rest comes from
-each dataset's page, schema, or paper. Check licenses at the source before publishing.
+TEME-v1 figures from an inspection of its ZIP in October 2026; FUE figures from its
+repository at the pinned commit in December 2026. The rest comes from each dataset's
+page, schema, or paper. Check licenses at the source before publishing.
 
 ## Common format
 
@@ -21,13 +22,14 @@ data/primock57/
 
 ## Status
 
-Smoke, PriMock57, and TEME-v1 are integrated.
+Smoke, PriMock57, TEME-v1, and FUE's synthetic consultations are integrated.
 
 | Dataset | Use | Artifacts | Size | Language | License |
 | --- | --- | --- | --- | --- | --- |
 | Smoke | Test the plumbing | Audio, transcript, fixture note | 1 | es | CC BY 4.0 |
 | [PriMock57](https://github.com/babylonhealth/primock57) | End-to-end evaluation | Audio, transcript, note, human evaluation | 57 | en | CC BY 4.0 |
 | [TEME-v1](https://zenodo.org/records/17280661) | The Spanish option: ASR, reference-free notes | TTS audio, transcript | 90 | es | CC BY 4.0 |
+| [FUE synthetic](#fue-synthetic) | Rehearse Egyptian Arabic runs | Written dialogue, case card fields; TTS audio for 3 | 24 | ar | None stated |
 | [ACI-BENCH](https://github.com/wyim/aci-bench) | Transcript to note, official splits | Transcript, note | 207 | en | CC BY 4.0 |
 | [MTS-Dialog](https://github.com/abachaa/MTS-Dialog) | Note sections, metric correlation | Short dialogue, note section | 1,701 | en | CC BY 4.0 |
 | [CliniKnote](https://arxiv.org/html/2408.14568v2) | Long notes, negation | Transcript, note, entities | 1,200; 20 public | en | Unconfirmed |
@@ -108,6 +110,46 @@ medication, dose, and consistency as none, minor, or major, and any major error 
 Whisper had the lower WER, 3.3% against 4.7%, but 21 major errors against 12. Its
 Spanish Clinical BERTScore used `PlanTL-GOB-ES/roberta-base-biomedical-clinical-es`,
 k = 0.4, and terms taken from the dataset.
+
+## FUE synthetic
+
+Future University in Egypt (FUE) published the materials of a feasibility test with
+IRYCIS in [Mohamed19590/spanish-project](https://github.com/Mohamed19590/spanish-project/tree/3a332086751038ce3e7ede88014e98a08e966f0b),
+pinned at commit `3a33208`: 8 fictional case cards, each to be role-played by 3
+doctor and patient-actor pairs, so 24 consultations in Egyptian Arabic with English
+medical terms. No real recording exists at that commit. Only the synthetic material
+is used, as two datasets:
+
+| Dataset | Source folder | Samples | Artifacts |
+| --- | --- | ---: | --- |
+| `fue_eg_synthetic` | `transcripts/synthetic/` | 24 | Diarized transcript |
+| `fue_eg_synthetic_audio` | `audio/synthetic/` | 3 | Audio, diarized transcript |
+
+- **Written dialogues.** A script wrote each one from its case card and estimated
+  timings from word counts: 2.2 to 4.4 minutes, 76 in all. Arabic script, English
+  terms in Latin script. Pairs range from many English terms (`p1`) to mostly Arabic
+  (`p3`).
+- **TTS audio** for `eg_s01_p1`, `eg_s04_p2`, and `eg_s07_p3`, from VoiceTut-TTS: 266,
+  143, and 196 seconds, PCM16 mono at 16 kHz, both speakers on one track, copied as
+  is. Its TextGrids are re-timed to the audio; the text is the written dialogue's.
+  FUE asks that scores on this audio not be reported as results.
+- **Two datasets, not two splits.** Validation checks an input against the whole
+  dataset, so audio input on all 24 would pass and then fail at the first sample
+  without audio.
+- **No reference notes.** `reference_fields` metadata holds the case card's
+  `sNN_fields.json`: diagnoses, medications, allergies, vitals, investigations,
+  follow-up, and English terms. No metric reads it yet. FUE plans English notes; set
+  `language = "en"` in `[metric_settings.flesch_reading_ease]`.
+- **Conversion** merges the doctor and patient TextGrids by start time, as for
+  PriMock57. `<UNSURE>` keeps its words; `<UNIN/>` and `<PII/>` are removed. Metadata
+  also has `case_id`, `pair_id`, `synthetic: true`, and `audio_seconds` when voiced.
+- **WER and CER** on `ar` use FUE's normalization rules; see
+  [metrics](metrics.md#rules).
+
+The repository states no licence, so nothing from it is kept in this one.
+`scribe-eval prepare` downloads only the files each dataset needs into
+`data/<name>/raw/`, 380 KB and 19 MB, and checks each against its Git hash at the
+pinned commit. Don't redistribute them or the prepared data.
 
 ## ACI-BENCH
 

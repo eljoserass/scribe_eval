@@ -1,16 +1,18 @@
 """Text normalization shared by metrics, and the default aggregation.
 
-Normalization follows the Open ASR Leaderboard (Srivastav et al., "Open ASR
-Leaderboard: Towards Reproducible and Transparent Multilingual and Long-Form Speech
-Recognition Evaluation", arXiv:2510.06961, 2025), which uses Whisper's normalizers
-(Radford et al., "Robust Speech Recognition via Large-Scale Weak Supervision", ICML
-2023):
+Except for Arabic, normalization follows the Open ASR Leaderboard (Srivastav et al.,
+"Open ASR Leaderboard: Towards Reproducible and Transparent Multilingual and
+Long-Form Speech Recognition Evaluation", arXiv:2510.06961, 2025), which uses
+Whisper's normalizers (Radford et al., "Robust Speech Recognition via Large-Scale
+Weak Supervision", ICML 2023):
 
 - English: `EnglishTextNormalizer`. Lowercases, drops punctuation and hesitations,
   writes numbers as digits, and standardizes British spellings.
 - Other languages: `BasicTextNormalizer`, keeping diacritics, after writing digits
   out as words with `num2words`, as the leaderboard does when it knows the language.
   Hesitations stay, since no standard list exists for other languages.
+- Arabic: the rules Future University in Egypt proposes for Egyptian Arabic with
+  English terms, in `arabic.py`. Digits stay digits.
 """
 
 import re
@@ -22,6 +24,7 @@ from typing import Callable
 from num2words import num2words
 
 from ..types import Score
+from .arabic import normalize_arabic
 from .whisper_normalizers import BasicTextNormalizer, EnglishTextNormalizer
 
 _DIGITS = re.compile(r"\d+")
@@ -48,6 +51,8 @@ def _normalizer(language: str) -> Callable[[str], str]:
     """Build the normalizer for a language once."""
     if language == "en":
         return EnglishTextNormalizer()
+    if language == "ar":
+        return normalize_arabic
     basic = BasicTextNormalizer(remove_diacritics=False)
     return lambda text: basic(spell_numbers(text, language))
 
@@ -57,7 +62,7 @@ def normalize_text(text: str, language: str) -> str:
 
     Args:
         text: Transcript or term to normalize.
-        language: ISO 639-1 code of the sample, such as `en` or `es`.
+        language: ISO 639-1 code of the sample, such as `en`, `es`, or `ar`.
 
     Returns:
         Lowercase words separated by single spaces, without punctuation.
