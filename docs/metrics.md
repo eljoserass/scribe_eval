@@ -80,12 +80,21 @@ their 0.33, so it isn't comparable across implementations.
   mean gives a short consultation the same weight as a long one. Global WER also
   splits into substitution, deletion, and insertion rates.
 - **Normalization is part of the metric,** applied equally to prediction and
-  reference. It follows the Open ASR Leaderboard, through Whisper's normalizers,
-  copied verbatim from a pinned commit:
+  reference. Except for Arabic, it follows the Open ASR Leaderboard, through Whisper's
+  normalizers, copied verbatim from a pinned commit:
   - English: `EnglishTextNormalizer`. Lowercase, no punctuation, no hesitations,
     numbers as digits, American spelling.
   - Other languages: `BasicTextNormalizer`, keeping accents, after `num2words` spells
     digits out. No standard list of hesitations exists outside English, so they stay.
+  - Arabic: the rules Future University in Egypt proposes for Egyptian Arabic with
+    English terms, in
+    [`scripts/arabic_normalize.py`](https://github.com/Mohamed19590/spanish-project/blob/3a332086751038ce3e7ede88014e98a08e966f0b/scripts/arabic_normalize.py)
+    at commit `3a33208`, reimplemented since that repository states no licence.
+    Transcription tags, harakat, Quranic marks, tatweel, and punctuation go, except a
+    decimal point between digits; NFKC turns presentation forms into base letters.
+    Alef forms become `ا`, `ى` becomes `ي`, and `ة` becomes `ه`. Arabic-Indic digits
+    become Western digits, not words, and English words are lowercased. FUE's CER
+    drops spaces; `jiwer`'s counts them.
 
   Human transcripts keep every "um" and ASR drops them, which isn't an error: on two
   PriMock57 consultations they added about 3.6 points of WER. Changing normalization
@@ -94,6 +103,10 @@ their 0.33, so it isn't comparable across implementations.
   artifact only count successful runs. `n_failed` always sits next to the numbers.
 - **Same language.** A reference metric means nothing if the note and the reference
   are in different languages.
+- **Note language.** `flesch_reading_ease` uses textstat's formula for the note's
+  language, the dataset's unless `[metric_settings.flesch_reading_ease]` sets
+  `language`, as for English notes on Arabic consultations. textstat has its own
+  formula for de, en, es, fr, hu, it, nl, and ru; other languages are `n/a`.
 - **`resources`** read the [telemetry contract](architecture.md#telemetry), so they
   work for any pipeline that fills it in. Only `elapsed_seconds` and `real_time_factor`
   work for every pipeline, because the harness measures them. The rest are `n/a` when

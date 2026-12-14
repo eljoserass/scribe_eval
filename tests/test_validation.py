@@ -13,7 +13,7 @@ from scribe_eval.datasets.prepared import (
     write_dataset,
     write_sample,
 )
-from scribe_eval.metrics import METRICS
+from scribe_eval.metrics import METRICS, configure_metrics
 from scribe_eval.validation import plan_dataset
 
 from .helpers import FakePipeline, write_tiny_dataset
@@ -79,6 +79,28 @@ class ValidationTests(unittest.TestCase):
         metrics = {"grounding": METRICS["grounding"].with_judge(object())}
         with self.assertRaisesRegex(ValueError, "not 'de'"):
             plan_dataset(entry, PreparedDataset(root), FakePipeline(), metrics=metrics)
+
+    def test_note_language_decides_whether_flesch_applies(self):
+        root = self.root.parent / "arabic"
+        write_tiny_dataset(root, ["a"])
+        description = json.loads((root / "dataset.json").read_text())
+        (root / "dataset.json").write_text(
+            json.dumps({**description, "language": "ar"})
+        )
+        entry = DatasetEntry("arabic", "all", "audio", ("flesch_reading_ease",))
+        plan = plan_dataset(entry, PreparedDataset(root), FakePipeline())
+        self.assertEqual(plan.metrics, ())
+        self.assertIn("not ar", plan.not_applicable["flesch_reading_ease"])
+
+        settings = {"flesch_reading_ease": {"language": "en"}}
+        metrics = configure_metrics(settings, judge=None)
+        plan = plan_dataset(
+            entry, PreparedDataset(root), FakePipeline(), metrics=metrics
+        )
+        self.assertEqual(plan.not_applicable, {})
+        self.assertEqual(
+            plan.metric_settings["flesch_reading_ease"], {"language": "en"}
+        )
 
     def test_unprepared_dataset_explains_what_to_do(self):
         with self.assertRaisesRegex(ValueError, "scribe-eval prepare"):

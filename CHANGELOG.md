@@ -12,6 +12,8 @@ break interfaces.
 - Linux, WSL2 x86_64: Berta AI Scribe on the 2-consultation PriMock57 smoke run.
 - macOS 15.6, Apple M3 Ultra: Berta AI Scribe on all 57 PriMock57 consultations, no
   failed rows.
+- Linux, WSL2 x86_64: both FUE datasets prepared from GitHub, 24 and 3 samples, and
+  the 3 voiced ones run through the test suite's fake pipeline and scored.
 
 ### Added
 
@@ -22,12 +24,27 @@ break interfaces.
 - `scripts/setup_berta.sh` installs Berta's environment and links the models on
   Linux and macOS, and `experiments/primock57/berta_smoke.toml` and
   `berta_full.toml` run PriMock57 with Scribnic's metrics.
+- FUE's synthetic Egyptian Arabic consultations: `fue_eg_synthetic`, 24 written
+  dialogues, and `fue_eg_synthetic_audio`, 3 of them voiced by TTS. Downloaded from a
+  pinned commit and checked against Git hashes; no licence is stated, so they stay
+  local. Case card fields go to `reference_fields` metadata.
+- WER and CER normalize Arabic with FUE's rules, reimplemented: letter variants
+  unified, marks and punctuation removed, digits kept as Western digits.
+- `[metric_settings.flesch_reading_ease] language` sets the note language, for notes
+  written in another language than the consultation.
 
 ### Changed
 
 - Experiments are grouped by dataset and named after their pipeline, as in
   `experiments/primock57/scribnic_full.toml`. Each says whether it runs a scribe out of
   the box or a hybrid.
+- `wer`, `cer`, and `clinical_bertscore` are version 3, for the Arabic normalization.
+  Other languages score as before; re-scoring an older run records the new version.
+
+### Fixed
+
+- `flesch_reading_ease` is `n/a` with a reason for languages textstat has no formula
+  for, such as Arabic, instead of failing the run.
 
 ## [0.1.0] - 2026-11-19
 
