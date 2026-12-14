@@ -1,0 +1,14 @@
+# All consultations: Whisper small Q8_0, then Bonsai 4B.
+# Compare with scribnic_full.toml to see what the larger note model changes.
+# Kind: tuned: Bonsai 4B with an 8192-token context and a 16,000-character input limit.
+name = "primock57-full-whisper_small_bonsai4b"
+
+[pipeline]
+type = "scribnic"
+workflow = "../../workflows/whisper_small_bonsai4b_en.toml"
+
+[[datasets]]
+name = "primock57"
+split = "all"
+input = "audio"
+metrics = ["transcription", "note_format", "note_reference", "resources"]

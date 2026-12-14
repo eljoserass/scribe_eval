@@ -1,0 +1,32 @@
+# English workflow with Whisper large-v3 Q5_0 and Bonsai 4B; otherwise as whisper_small_bonsai_en.
+name = "whisper_large_bonsai4b_en"
+inputs = ["audio", "transcript"]
+default_output = "note"
+download_missing = true
+
+[steps.speech]
+backend = "openai_transcription"
+model = "whisper_large_v3_q5_0"
+runtime = "whisper_cpp"
+
+[steps.speech.model_settings]
+language = "en"
+
+[steps.note]
+backend = "openai_chat"
+model = "Ternary-Bonsai-2-4B-PQ2_0"
+runtime = "llama_cpp_prism"
+template = "soap_en.md"
+source = "speech"
+
+[steps.note.model_settings]
+temperature = 0.0
+# PriMock57's longest transcript has about 15,000 characters; the 8192-token context fits it.
+max_input_chars = 16000
+
+# Keep the shared prompt, but not earlier transcripts.
+[steps.note.runtime_settings.server_options]
+cache-ram = 0
+
+[steps.note.runtime_settings]
+context_size = 8192
