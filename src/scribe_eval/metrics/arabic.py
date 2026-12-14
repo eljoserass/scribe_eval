@@ -29,7 +29,7 @@ _TAGS = re.compile(r"</?UNSURE>|<UNIN\s*/>|<PII\s*/>", re.IGNORECASE)
 # U+0610-U+061A: signs above or below letters, such as honorifics and Quranic marks.
 # U+064B-U+065F: tanween, harakat, shadda, sukun, and other combining marks.
 # U+0670: superscript alef. U+06D6-U+06ED: Quranic annotation signs. U+0640: tatweel.
-_MARKS = re.compile("[ؐ-ًؚ-ٰٟۖ-ۭـ]")
+_MARKS = re.compile("[\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed\u0640]")
 
 _LETTERS_AND_DIGITS = str.maketrans(
     {
