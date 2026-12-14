@@ -1,7 +1,7 @@
 # All consultations. The reference transcript, without speaker labels, goes straight
 # to Bonsai 4B. Compare with full_whisper_small_bonsai4b.toml and
 # full_whisper_large_bonsai4b.toml to see what transcription errors cost the note.
-# Kind: tuned: Bonsai 4B with an 8192-token context and a 16,000-character input limit.
+# Kind: tuned: Bonsai 4B, with the input limit raised to 16,000 characters.
 name = "primock57-full-reference_bonsai4b"
 
 [pipeline]

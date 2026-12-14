@@ -1,7 +1,7 @@
 # The 9 PriMock57 consultations whose notes failed or were written twice with
 # whisper_small_bonsai_en on the Mac Studio (scribnic issues 37 and 46).
 # Chosen because they failed, so not a sample of PriMock57 as a whole.
-# Kind: tuned: Bonsai 4B with an 8192-token context and a 16,000-character input limit.
+# Kind: tuned: Bonsai 4B, with the input limit raised to 16,000 characters.
 name = "primock57-problems-whisper_turbo_bonsai4b"
 
 [pipeline]
