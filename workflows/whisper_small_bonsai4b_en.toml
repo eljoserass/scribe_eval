@@ -1,4 +1,4 @@
-# English workflow with Bonsai 4B as the note model; otherwise as whisper_small_bonsai_en.
+# Whisper small Q8_0 transcribing English, then Bonsai 4B writing an English SOAP note.
 name = "whisper_small_bonsai4b_en"
 inputs = ["audio", "transcript"]
 default_output = "note"
@@ -24,9 +24,9 @@ temperature = 0.0
 # No character limit: the 8192-token context is the real limit.
 max_input_chars = 1000000
 
+[steps.note.runtime_settings]
+context_size = 8192
+
 # Keep the shared prompt, but not earlier transcripts.
 [steps.note.runtime_settings.server_options]
 cache-ram = 0
-
-[steps.note.runtime_settings]
-context_size = 8192

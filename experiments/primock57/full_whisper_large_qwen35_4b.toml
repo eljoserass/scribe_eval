@@ -1,0 +1,14 @@
+# All 57 consultations: Whisper large-v3 Q5_0, then Qwen3.5 4B Q4_K_M.
+# Compare with full_reference_qwen35_4b.toml for what transcription errors cost the note.
+# Kind: same template, temperature 0, 8192-token context and no input character limit in every run.
+name = "primock57-full-whisper_large_qwen35_4b"
+
+[pipeline]
+type = "scribnic"
+workflow = "../../workflows/whisper_large_qwen35_4b_en.toml"
+
+[[datasets]]
+name = "primock57"
+split = "all"
+input = "audio"
+metrics = ["transcription", "note_format", "note_reference", "resources"]

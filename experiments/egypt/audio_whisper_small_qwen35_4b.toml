@@ -1,0 +1,14 @@
+# The 3 synthetic Egyptian Arabic recordings (text-to-speech): Whisper small Q8_0, then Qwen3.5 4B Q4_K_M.
+# Compare with reference_qwen35_4b.toml on the same 3 recordings for what transcription errors cost the note.
+# Kind: same template, temperature 0, 8192-token context and no input character limit in every run.
+name = "egypt-audio-whisper_small_qwen35_4b"
+
+[pipeline]
+type = "scribnic"
+workflow = "../../workflows/whisper_small_qwen35_4b_ar.toml"
+
+[[datasets]]
+name = "egypt_synthetic_audio"
+split = "all"
+input = "audio"
+metrics = ["transcription", "note_words", "compression_ratio", "resources"]

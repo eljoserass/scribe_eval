@@ -1,7 +1,6 @@
-# All consultations. The reference transcript, without speaker labels, goes straight
-# to the note model. Compare with scribnic_full.toml (Whisper small, same note model)
-# to see what transcription errors cost the note.
-# Kind: out of the box, with Scribnic's English workflow.
+# All 57 consultations: the reference transcript, without speaker labels, straight to Bonsai 2B.
+# The note step alone: the baseline for what transcription errors cost the note.
+# Kind: same template, temperature 0, 8192-token context and no input character limit in every run.
 name = "primock57-full-reference_bonsai"
 
 [pipeline]

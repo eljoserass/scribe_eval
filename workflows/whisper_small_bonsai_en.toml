@@ -1,4 +1,4 @@
-# English variant of Scribnic's whisper_bonsai preset, for English datasets.
+# Whisper small Q8_0 transcribing English, then Bonsai 2B writing an English SOAP note.
 name = "whisper_small_bonsai_en"
 inputs = ["audio", "transcript"]
 default_output = "note"
@@ -23,6 +23,9 @@ source = "speech"
 temperature = 0.0
 # No character limit: the 8192-token context is the real limit.
 max_input_chars = 1000000
+
+[steps.note.runtime_settings]
+context_size = 8192
 
 # Keep the shared prompt, but not earlier transcripts.
 [steps.note.runtime_settings.server_options]

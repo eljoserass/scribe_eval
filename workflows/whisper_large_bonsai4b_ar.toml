@@ -1,16 +1,16 @@
-# English workflow with Whisper large-v3-turbo Q8_0 and Bonsai 4B; otherwise as whisper_small_bonsai_en.
-name = "whisper_turbo_bonsai4b_en"
+# Whisper large-v3 Q5_0 transcribing Arabic, then Bonsai 4B writing an English SOAP note.
+name = "whisper_large_bonsai4b_ar"
 inputs = ["audio", "transcript"]
 default_output = "note"
 download_missing = true
 
 [steps.speech]
 backend = "openai_transcription"
-model = "whisper_large_v3_turbo_q8_0"
+model = "whisper_large_v3_q5_0"
 runtime = "whisper_cpp"
 
 [steps.speech.model_settings]
-language = "en"
+language = "ar"
 
 [steps.note]
 backend = "openai_chat"
@@ -24,9 +24,9 @@ temperature = 0.0
 # No character limit: the 8192-token context is the real limit.
 max_input_chars = 1000000
 
+[steps.note.runtime_settings]
+context_size = 8192
+
 # Keep the shared prompt, but not earlier transcripts.
 [steps.note.runtime_settings.server_options]
 cache-ram = 0
-
-[steps.note.runtime_settings]
-context_size = 8192
