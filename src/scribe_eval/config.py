@@ -15,7 +15,7 @@ _EXPERIMENT_KEYS = {
     "judge",
     "metric_settings",
 }
-_JUDGE_KEYS = {"base_url", "model", "allow_remote", "options"}
+_JUDGE_KEYS = {"base_url", "model", "allow_remote", "options", "context_tokens"}
 _DATASET_KEYS = {
     "name",
     "split",
@@ -97,6 +97,7 @@ def _judge_config(data: dict | None) -> JudgeConfig | None:
         data["model"],
         data.get("allow_remote", False),
         data.get("options", {}),
+        data.get("context_tokens"),
     )
 
 

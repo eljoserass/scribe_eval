@@ -34,12 +34,19 @@ class Asker(Protocol):
 
 @dataclass(frozen=True)
 class JudgeConfig:
-    """Where the judge runs. Clinical text only leaves the machine if allowed."""
+    """Where the judge runs. Clinical text only leaves the machine if allowed.
+
+    Attributes:
+        context_tokens: The server's context window. Ollama cuts a prompt that
+            doesn't fit without any error, so when this is set, an answer whose
+            prompt reached it fails instead of counting.
+    """
 
     base_url: str
     model: str
     allow_remote: bool = False
     options: dict[str, object] = field(default_factory=dict)
+    context_tokens: int | None = None
 
     def __post_init__(self) -> None:
         """Refuse to send text to another machine by accident."""
@@ -95,9 +102,30 @@ class Judge:
             with urllib.request.urlopen(request, timeout=_TIMEOUT_SECONDS) as response:
                 payload = json.load(response)
             content = payload["choices"][0]["message"]["content"]
-            return json.loads(content)
+            answer = json.loads(content)
         except (OSError, KeyError, IndexError, json.JSONDecodeError) as error:
             raise ValueError(f"The judge gave no valid answer: {error}") from error
+        self._check_context(payload)
+        return answer
+
+    def _check_context(self, payload: dict) -> None:
+        """Refuse an answer to a prompt that may have been cut to fit the context.
+
+        Raises:
+            ValueError: If the prompt reached `context_tokens`, or the server didn't
+                say how long it was.
+        """
+        limit = self.config.context_tokens
+        if limit is None:
+            return
+        used = payload.get("usage", {}).get("prompt_tokens")
+        if used is None:
+            raise ValueError("The judge reported no prompt length to check.")
+        if used >= limit:
+            raise ValueError(
+                f"The prompt took {used} of the judge's {limit} context tokens, so "
+                "the server may have cut it. Give the judge a larger context."
+            )
 
     def ask(self, prompt: str, schema: dict) -> dict:
         """Answer from the cache, or ask the model and remember the result."""
