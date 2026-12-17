@@ -22,6 +22,19 @@ break interfaces.
 - `scripts/setup_berta.sh` installs Berta's environment and links the models on
   Linux and macOS, and `experiments/primock57/berta_smoke.toml` and
   `berta_full.toml` run PriMock57 with Scribnic's metrics.
+- Facts as a dataset artifact, `facts.json`: what a consultation established, with
+  severity when graded, and wrong claims a note must not make.
+- PriMock57 gets OmissionBench's audited facts for 53 of 57 consultations, downloaded
+  by `prepare` at a pinned revision (CC BY 4.0).
+- `fact_coverage` and `transcript_fact_coverage`: a judge checks each fact against
+  the text, with a quoted second look, and names missing critical facts. Note prompts
+  are OmissionBench's (MIT).
+
+### Fixed
+
+- The judge fails an answer whose prompt the server cut to fit its context, as Ollama
+  does without an error, instead of scoring it. `context_tokens` in `[judge]` also
+  catches prompts barely over the limit.
 
 ### Changed
 

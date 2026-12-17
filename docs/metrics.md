@@ -25,6 +25,8 @@ metric or a whole group. Nothing here measures clinical safety yet.
 | `note_semantic` | `negbleurt` | `note` | `note` | Mean |
 | `link_correct` | `link`, `correct` | `note` | `note` | Mean |
 | `note_grounding` | `grounding` | `note` | `transcript` | Mean, pooled |
+| `facts` | `fact_coverage` | `note` | `facts` | Mean, pooled, by severity, share missing a critical fact |
+| `facts` | `transcript_fact_coverage` | `transcript` | `facts` | As above |
 | `resources` | `elapsed_seconds` | — | — | Mean, p95 |
 | `resources` | `real_time_factor` | — | `audio` | Global |
 | `resources` | `peak_rss_bytes` | — | — | Max |
@@ -126,6 +128,10 @@ The judge is any OpenAI-compatible server, set in `[judge]`. It must be local un
 `allow_remote = true`, since prompts contain clinical text. Answers are cached in
 `judge_cache.jsonl`, so `scribe-eval score` costs nothing the second time.
 
+The server's context must hold the longest prompt: Ollama cuts longer ones without an
+error, so the judge fails an answer when the server read fewer tokens than the prompt
+has words, or, with `context_tokens` set in `[judge]`, when the prompt reached it.
+
 ```bash
 llama-server -m Qwen3.5-4B-Q8_0.gguf --port 8090 --alias judge -c 16384 --cache-ram 0
 ```
@@ -155,6 +161,90 @@ grounding = supported facts / extracted facts
   attribution metric planned below separates them. A note with no facts gets no score.
 - **Not validated.** Neither the prompts nor any judge model have been checked against
   human judgments. PriMock57's incorrect-statement annotations are the planned check.
+
+## Fact coverage
+
+`fact_coverage` says which facts of a consultation survive in a note, and names the
+critical ones that went missing. `transcript_fact_coverage` asks the same of a
+transcript. Both need facts in the dataset, such as PriMock57's from OmissionBench
+(see [datasets](datasets.md#facts-from-omissionbench)), and a judge.
+
+Why facts: the main failure of scribes is leaving things out, and judges asked "is
+anything missing?" score near chance on it, 0.50 to 0.63 in
+[OmissionBench](https://arxiv.org/abs/2608.31016). Listing the facts first and asking
+about each one recovers much of it.
+
+How it works:
+
+1. The judge reads the text and up to 40 facts (`facts_per_call`), numbered, without
+   their severity. It answers `present` or `absent` for each, keyed by number. The
+   server enforces the keys; a missing or extra one fails scoring.
+2. Facts called absent get a second look. It can rescue a fact only with a quote
+   found in the text: 8 characters or more, ignoring case and spacing. A rescue the
+   text doesn't support stays absent and is counted.
+3. Wrong claims a note must not make are in the facts but not checked yet.
+
+```text
+coverage = facts present / facts checked
+```
+
+For example, a PriMock57 note that drops "Record fluid tolerance explicitly as a
+positive", graded critical, gets `missing_critical: ["trap-13: Record fluid ..."]` in
+its row of `scores.jsonl`, and counts toward `missing_critical` in the results.
+
+- **Aggregates:** `mean` per sample; `pooled` over facts; `critical`, `supporting`,
+  `peripheral`, and `ungraded`, pooled coverage of each; `missing_critical`, the share
+  of samples with a critical fact that miss at least one. That last one is
+  OmissionBench's rule: flag a note when any fact graded critical is absent. Their
+  mean coverage barely moved between clean notes and notes with an omission.
+- **Details** per sample: counts by severity, `missing_ids`, `missing_critical` with
+  each fact's text, and what the second look rescued.
+- **Prompts.** For notes, OmissionBench's `pipeline_check_binary` and
+  `pipeline_refute`, verbatim from commit `bd64b4e` of
+  [their harness](https://github.com/composo-ai/omission-bench) (MIT, Composo Limited;
+  license in `metrics/assets/omissionbench/`). For transcripts, this project's
+  adaptation, with the transcript first in both prompts so the server reuses it.
+- **What differs from their pipeline:** facts come from the published sheet instead of
+  their extraction and audit stages; the check is binary, like their two-stage tier,
+  while the second look and the rule are their three-stage tier's; a partial rescue
+  counts as present; facts go in batches; any bad answer fails scoring.
+- **Severity is sparse.** Only graded facts can raise the flag. In PriMock57 that is
+  2.3 critical facts per consultation; an ungraded fact, however important, never
+  does.
+- **Languages.** Facts are English. A note in another language still scores, with
+  `checked: false` in the manifest: nobody has measured the judge across languages.
+- **Judge context.** The server must hold the longest prompt, about 5,500 tokens for
+  a PriMock57 transcript with 40 facts. Ollama defaults to 4,096 and cuts longer
+  prompts without an error; see [the judge](#link-and-correct).
+- **Output length.** Set `max_tokens` in `[judge.options]`, so a call that never stops
+  ends as a failed answer.
+
+### Checked
+
+On public data, with `claude-haiku-5-5` as the judge through `claude -p` (effort low,
+sampling not fixable), behind a loopback adapter speaking the OpenAI protocol. A token
+budget stopped each check short of its plan; samples were drawn before any judging.
+
+| Check | Result |
+| --- | --- |
+| OmissionBench's PriMock57 complete omissions, 19 pairs from 15 consultations: removed fact named missing | 15/19; graded critical, 10/14 |
+| Same notes flagged for a missing critical fact | 9/19; critical removals, 9/14. Their pipeline's released verdicts on the same pairs: 6/19 and 6/14 |
+| Clean twins flagged | 0/15. Their pipeline: 1/15 |
+| Clean twins, facts called absent | 21 of 550; none of the 191 their site map places in the note |
+| Errored notes, other facts newly absent | 15 over 19 notes |
+| One sentence deleted from a clean note, 6 cases labelled by hand first | The expected facts went missing in all 6; in 1, another fact also came back |
+| Reference transcripts, 2 of 53 | 62 of 63 facts found. The miss, "no medication was prescribed", is an absence no turn states |
+| 40 facts per call against 1, on 20 verdicts | 2 differ; two runs of the grouped call differ on none |
+| Cost per text | Note: 2.4 calls, 14 s, about 11,000 Claude tokens. Transcript: 2 calls, 10 s, about 18,000 |
+
+It finds more than the paper's 24.6% at 2.7% false alarms because the removed fact is
+always on the list: the sheet is the answer key the omissions were built from, while
+their pipeline extracts its own facts. Their released records reproduce their 27.8%
+on the 162 omission pairs outside the set the rule was formulated on (45/162).
+
+Not checked: other judges beyond 3 notes (`claude-sonnet-5-5` agreed with Haiku on 101
+of 105 verdicts there, but missed both removed facts), other languages, other datasets,
+and agreement with clinicians.
 
 
 ## Model metrics
@@ -296,7 +386,7 @@ Published metrics first; anything adapted says so.
 | Medication | Drugs, doses, and coherence, with severity | Rules and a judge | TEME, AAMAS 2026 |
 | Timestamps | Boundary error against reference times, within a tolerance | Predicted segments | DER collars, forced-alignment work |
 | Judge | The 13 dimensions, in both modes | Validated local LLM | ADS_evaluation |
-| Omissions | Facts the transcript establishes, graded by severity, each checked against the note; flag a note missing a critical one | A judge | [OmissionBench](https://arxiv.org/abs/2608.31016); MED-OMIT |
+| Omissions | Facts for datasets without an answer key: extracted from the transcript, audited, and graded, for `fact_coverage` | A judge | [OmissionBench](https://arxiv.org/abs/2608.31016); MED-OMIT |
 | Facts | Coverage, omission, contradiction against the reference note, then unmatched facts checked against the transcript | A judge | [Latif et al. 2026](https://proceedings.mlr.press/v333/latif26a.html) |
 | Sections | Reference-based metrics per section, as ACI-BENCH scores its four divisions | Section detection, as ACI-BENCH does with regular expressions | ACI-BENCH, CliniKnote |
 | ASR severity | Medication, dose, and consistency errors graded none, minor, or major | A judge | TEME, AAMAS 2026 |
