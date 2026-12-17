@@ -28,6 +28,11 @@ break interfaces.
   their uncorrected ASR and list in `asr_corrections` what the corrected version
   fixes. Its counts match the paper, and `rouge_1`, `rouge_2`, and `rouge_lsum`
   reproduce the paper's scores on 61 published prediction files.
+- ACI-BENCH samples have `speaker_tags`: `ok`, `doubtful`, or `suspect`, by how many
+  of three language models found their speaker tags swapped. 167, 12, and 28 visits.
+- `where` in a dataset entry keeps the samples whose metadata has given values, as
+  in `where = { speaker_tags = "ok" }`, inside the split and before `ids`, `limit`,
+  or `fraction`. The manifest records it.
 - `rouge_lsum`, ROUGE-Lsum on notes, only when an experiment names it. It is there to
   compare with ACI-BENCH's paper and joins no default group.
 

@@ -155,16 +155,40 @@ tags are `doctor`, `patient`, and `patient_guest`. 13 lines in 9 visits have no 
 most continue the doctor's turn but not all, so they stay unattributed. Three bare
 tags with no words and 14 blank lines are dropped.
 
-**Swapped speakers in `aci`.** The README at the pinned commit says nothing about
-tags. The current one, from January 2026, says some subsets have swapped tags that
-come from ASR and were "intentionally left uncorrected". It links an LLM review,
+**Swapped speakers.** The README at the pinned commit says nothing about tags. The
+current one, from January 2026, says some subsets have swapped tags that come from ASR
+and were "intentionally left uncorrected". It links an LLM review,
 [mkieffer1107/aci-bench_upload](https://github.com/mkieffer1107/aci-bench_upload/tree/main/corrections)
 at commit `804df6c`, where GPT-5 mini, Grok 4.1 Fast, and Gemini 3 Flash read every
-transcript. At least two of them flag 27 of the 112 `aci` visits. That is an LLM
-estimate, checked by hand only on `D2N034` and `D2N114`, which are swapped: the
-"patient" reads the appointment notes and the "doctor" describes the symptoms. The
-doctor's share of the words is 63% in those 27 visits and 74% in the 78 that no model
-flags. The `grounding` metric shows these tags to its judge.
+transcript. Each sample's `speaker_tags` says how many flagged it: `ok` for none,
+`doubtful` for one, `suspect` for two or three. Only visit IDs and counts are kept
+from that review, in `datasets/assets/aci_bench_speaker_review.json`.
+
+| Split | `ok` | `doubtful` | `suspect` |
+| --- | ---: | ---: | ---: |
+| `train` | 53 | 5 | 9 |
+| `valid` | 16 | 0 | 4 |
+| `test1` | 31 | 1 | 8 |
+| `test2` | 35 | 2 | 3 |
+| `test3` | 32 | 4 | 4 |
+| All | 167 | 12 | 28 |
+
+The labels come from language models; only two visits were read by hand, `D2N034`
+and `D2N114`, and both are swapped: the "patient" reads the appointment notes and the
+"doctor" describes the symptoms. 27 of the 28 suspect visits are in `aci`, where the
+doctor says 63% of the words, against 74% in the 78 `aci` visits no model flags. The
+`grounding` metric shows these tags to its judge. To keep only visits with good tags:
+
+```toml
+[[datasets]]
+name = "aci_bench"
+split = "test1"
+input = "transcript"
+where = { speaker_tags = "ok" }
+metrics = ["note_reference"]
+```
+
+Repairing the tags is [issue #80](https://github.com/eljoserass/scribe_eval/issues/80).
 
 **Which transcript.** The default is the one in the challenge files, because
 MEDIQA-Chat, the paper's tables, and MedHELM all use it. For `aci` that is
