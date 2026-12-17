@@ -1,28 +1,22 @@
 """Fact coverage: which of a consultation's known facts a note or transcript states.
 
 The facts come with the dataset, from a published answer key, never from the text
-being scored. A judge checks them against the text, a batch at a time, with one
-present or absent verdict per fact. A second look then reads only the facts called
-absent and may rescue one, but only by quoting the text verbatim:
+being scored. A judge reads the text and a batch of facts, and says of each one
+whether the text states it in full, only in part, or not at all:
 
-    coverage = facts present / facts checked
+    coverage = facts stated / facts checked
 
-Wrong claims a note must not make are kept in the artifact and not checked here.
+A partly stated fact is never counted as stated: a dose, a side, or a hedge lost, or
+one drug swapped for another, is the kind of change this metric exists to catch. The
+facts named partial or absent are the output; the numbers summarize them. Wrong
+claims a note must not make are kept in the artifact and not checked here.
 
-Severity decides what gets named. A note missing a fact graded critical is flagged,
-and the fact is listed in the details. This is OmissionBench's three-stage rule:
-"flag the note if any fact the audit graded critical is judged absent". Judges asked
-whether anything is missing do little better than chance; asked about each fact,
-they find omissions.
-
-Prompts are OmissionBench's `pipeline_check_binary` and `pipeline_refute`, verbatim
-from commit bd64b4e of github.com/composo-ai/omission-bench (MIT, Copyright 2026
-Composo Limited), for notes. The transcript prompts are this project's adaptation of
-them. What differs from their pipeline: the facts come from the published sheet
-instead of their extraction and audit stages; the check is binary, like their
-two-stage tier, while the rule and the second look are their three-stage tier's; a
-"partial" rescue counts as present; a failed answer fails scoring instead of
-falling back; and facts go in batches.
+The prompts adapt OmissionBench's `pipeline_check_tri` from commit bd64b4e of
+github.com/composo-ai/omission-bench (MIT, Copyright 2026 Composo Limited). The
+instructions are theirs, verbatim for notes; the answer adds a quote for each
+partial fact, and transcripts get the same prompt worded for a transcript. Unlike
+their pipeline, the facts come from the published sheet instead of their extraction
+and audit stages, there is no second look, and a bad answer fails scoring.
 
 Reference:
     "LLM Judges Verify Presence, Not Absence: Omission Blindness in AI Clinical Notes
@@ -40,16 +34,12 @@ from ..judge import Asker
 from ..types import Prediction, Requires, Sample, Score
 
 _PROMPTS = Path(__file__).parent / "assets" / "omissionbench"
+_PROMPT_FILES = {"note": "note_check.txt", "transcript": "transcript_check.txt"}
 _TEMPLATE_FIELDS = re.compile(r"\{(note|facts_block)\}")
-_MIN_QUOTE_CHARACTERS = 8
-_QUOTE_HEAD_CHARACTERS = 60
+# The judge's labels, and what this metric calls them.
+_OUTCOMES = {"full": "stated", "partial": "partial", "absent": "absent"}
 # About one call per PriMock57 note, as OmissionBench asks about all facts at once.
 _DEFAULT_FACTS_PER_CALL = 40
-# The check, then the second look, by the kind of text scored.
-_PROMPT_FILES = {
-    "note": ("pipeline_check_binary.txt", "pipeline_refute.txt"),
-    "transcript": ("transcript_check_binary.txt", "transcript_refute.txt"),
-}
 
 
 @lru_cache(maxsize=None)
@@ -58,11 +48,16 @@ def _template(name: str) -> str:
     return (_PROMPTS / name).read_text(encoding="utf-8")
 
 
+def _keys(facts: Sequence[Fact]) -> list[str]:
+    """Return the prompt's ID for each fact, in order: `f1`, `f2`, ..."""
+    return [f"f{number}" for number in range(1, len(facts) + 1)]
+
+
 def _render(template: str, text: str, facts: Sequence[Fact]) -> str:
     """Fill a template in one pass, so text that looks like a field stays text.
 
-    Facts are numbered `f1`, `f2`, ... and shown without severity, as OmissionBench
-    does: a checker told a fact is critical is nudged about how hard to look.
+    Facts are shown without severity, as OmissionBench does: a checker told a fact is
+    critical is nudged about how hard to look.
     """
     lines = [
         f"{key}: {fact.text.strip()}"
@@ -72,80 +67,66 @@ def _render(template: str, text: str, facts: Sequence[Fact]) -> str:
     return _TEMPLATE_FIELDS.sub(lambda match: values[match[1]], template)
 
 
-def _keys(facts: Sequence[Fact]) -> list[str]:
-    """Return the prompt's ID for each fact, in order: `f1`, `f2`, ..."""
-    return [f"f{number}" for number in range(1, len(facts) + 1)]
+def _schema(keys: Sequence[str]) -> dict:
+    """Require one label per fact ID, at the top level, and a map of quotes.
 
-
-def _check_schema(keys: Sequence[str]) -> dict:
-    """Require exactly one present or absent verdict per fact ID."""
-    verdict = {"type": "string", "enum": ["present", "absent"]}
-    return _keyed_schema(keys, verdict)
-
-
-def _refute_schema(keys: Sequence[str]) -> dict:
-    """Require one verdict and one quote per fact ID."""
-    verdict = {
+    The labels sit at the top level so the judge can check them before caching.
+    """
+    label = {"type": "string", "enum": list(_OUTCOMES)}
+    quotes = {
         "type": "object",
-        "properties": {
-            "found": {"type": "string", "enum": ["full", "partial", "no"]},
-            "quote": {"type": "string"},
-        },
-        "required": ["found", "quote"],
-    }
-    return _keyed_schema(keys, verdict)
-
-
-def _keyed_schema(keys: Sequence[str], verdict: dict) -> dict:
-    """Wrap per-ID verdicts in OmissionBench's `{"verdicts": {...}}` shape."""
-    verdicts = {
-        "type": "object",
-        "properties": {key: verdict for key in keys},
-        "required": list(keys),
+        "properties": {key: {"type": "string"} for key in keys},
         "additionalProperties": False,
     }
     return {
         "type": "object",
-        "properties": {"verdicts": verdicts},
-        "required": ["verdicts"],
+        "properties": {**{key: label for key in keys}, "quotes": quotes},
+        "required": [*keys, "quotes"],
+        "additionalProperties": False,
     }
 
 
-def _verdicts(
-    answer: dict, keys: Sequence[str], allowed: set[str]
-) -> dict[str, object]:
-    """Take the verdicts from an answer, insisting on every ID and nothing else.
-
-    Raises:
-        ValueError: If an ID is missing or extra, or a verdict isn't allowed. A judge
-            that failed must never read as a judgement.
-    """
-    verdicts = answer.get("verdicts")
-    if not isinstance(verdicts, dict) or set(verdicts) != set(keys):
-        raise ValueError(f"The judge didn't answer exactly the facts {list(keys)}.")
-    for key, verdict in verdicts.items():
-        label = verdict.get("found") if isinstance(verdict, dict) else verdict
-        if label not in allowed:
-            raise ValueError(f"The judge answered {label!r} for {key}.")
-    return verdicts
-
-
 def _normalized(text: str) -> str:
-    """Collapse whitespace and case, as OmissionBench does before matching quotes."""
+    """Collapse whitespace and case before matching a quote."""
     return " ".join(text.split()).lower()
 
 
-def quote_in_text(quote: str, text: str) -> bool:
-    """Tell whether a rescue's quote really occurs in the text.
+@dataclass(frozen=True)
+class Verdict:
+    """What the judge said of one fact.
 
-    OmissionBench's rule: at least 8 characters after normalization, and either the
-    whole quote or its first 60 characters found verbatim.
+    Attributes:
+        fact: The fact.
+        outcome: `stated`, `partial`, or `absent`.
+        quote: For a partial fact, the text the judge quoted, if any.
+        quote_found: Whether that quote occurs in the text, ignoring case and spacing.
     """
-    quote = _normalized(quote)
-    text = _normalized(text)
-    if len(quote) < _MIN_QUOTE_CHARACTERS:
-        return False
-    return quote in text or quote[:_QUOTE_HEAD_CHARACTERS] in text
+
+    fact: Fact
+    outcome: str
+    quote: str = ""
+    quote_found: bool = False
+
+
+def _verdicts(answer: dict, batch: Sequence[Fact], text: str) -> list[Verdict]:
+    """Read one answer into verdicts, insisting on a known label for every fact.
+
+    Raises:
+        ValueError: If a fact's label is missing or unknown. A judge that failed must
+            never read as a judgement.
+    """
+    quotes = answer.get("quotes")
+    quotes = quotes if isinstance(quotes, dict) else {}
+    verdicts = []
+    for key, fact in zip(_keys(batch), batch, strict=True):
+        label = answer.get(key)
+        if label not in _OUTCOMES:
+            raise ValueError(f"The judge answered {label!r} for {key}.")
+        outcome = _OUTCOMES[label]
+        quote = str(quotes.get(key) or "") if outcome == "partial" else ""
+        found = bool(quote.strip()) and _normalized(quote) in _normalized(text)
+        verdicts.append(Verdict(fact, outcome, quote, found))
+    return verdicts
 
 
 def _batches(facts: Sequence[Fact], size: int) -> list[Sequence[Fact]]:
@@ -153,62 +134,31 @@ def _batches(facts: Sequence[Fact], size: int) -> list[Sequence[Fact]]:
     return [facts[start : start + size] for start in range(0, len(facts), size)]
 
 
-@dataclass(frozen=True)
-class _Verdicts:
-    """Final verdicts for one text, and what the second look did."""
-
-    absent: frozenset[str]
-    rescued: int
-    rescued_partial: int
-    unverified: int
-
-
-def _judge_facts(
+def judge_facts(
     judge: Asker, text: str, facts: Sequence[Fact], *, kind: str, size: int
-) -> _Verdicts:
-    """Check every fact against the text, then give the absent ones a second look.
+) -> list[Verdict]:
+    """Ask the judge about every fact, a batch at a time, with the text first.
 
     Args:
         judge: Asks the model; failures raise.
         text: What is scored, a note or a transcript.
         facts: Facts the text should state.
-        kind: `note` or `transcript`, which picks the prompts.
+        kind: `note` or `transcript`, which picks the prompt.
         size: Facts per call.
+
+    Returns:
+        One verdict per fact, in order.
 
     Raises:
         ValueError: If any answer is invalid.
     """
-    check, refute = _PROMPT_FILES[kind]
-    absent: list[Fact] = []
+    template = _template(_PROMPT_FILES[kind])
+    verdicts = []
     for batch in _batches(facts, size):
-        keys = _keys(batch)
-        prompt = _render(_template(check), text, batch)
-        verdicts = _verdicts(
-            judge.ask(prompt, _check_schema(keys)), keys, {"present", "absent"}
-        )
-        absent += [
-            fact
-            for key, fact in zip(keys, batch, strict=True)
-            if verdicts[key] == "absent"
-        ]
-
-    still_absent = set()
-    rescued = rescued_partial = unverified = 0
-    for batch in _batches(absent, size):
-        keys = _keys(batch)
-        prompt = _render(_template(refute), text, batch)
-        verdicts = _verdicts(
-            judge.ask(prompt, _refute_schema(keys)), keys, {"full", "partial", "no"}
-        )
-        for key, fact in zip(keys, batch, strict=True):
-            found = verdicts[key]["found"]
-            if found != "no" and quote_in_text(verdicts[key]["quote"], text):
-                rescued += 1
-                rescued_partial += found == "partial"
-                continue
-            unverified += found != "no"
-            still_absent.add(fact.id)
-    return _Verdicts(frozenset(still_absent), rescued, rescued_partial, unverified)
+        prompt = _render(template, text, batch)
+        answer = judge.ask(prompt, _schema(_keys(batch)))
+        verdicts += _verdicts(answer, batch, text)
+    return verdicts
 
 
 def _text(prediction: Prediction, kind: ArtifactKind) -> str:
@@ -224,27 +174,42 @@ def _text(prediction: Prediction, kind: ArtifactKind) -> str:
     )
 
 
-def _details(facts: Sequence[Fact], verdicts: _Verdicts) -> dict[str, object]:
-    """Count facts and survivors by severity, and name the missing ones."""
-    details: dict[str, object] = {
-        "facts": float(len(facts)),
-        "present": float(len(facts) - len(verdicts.absent)),
-        "rescued": float(verdicts.rescued),
-        "rescued_partial": float(verdicts.rescued_partial),
-        "unverified_rescues": float(verdicts.unverified),
-    }
+def _named(verdict: Verdict) -> str:
+    """Name a fact for a reader: ID, text, and a partial fact's quote."""
+    named = f"{verdict.fact.id}: {verdict.fact.text}"
+    if verdict.outcome != "partial":
+        return named
+    if not verdict.quote_found:
+        return f"{named} | quote not found in the text: {verdict.quote!r}"
+    return f"{named} | quote: {verdict.quote!r}"
+
+
+def _details(verdicts: Sequence[Verdict]) -> dict[str, object]:
+    """Count outcomes by severity, and name every fact not stated."""
+    details: dict[str, object] = {"facts": float(len(verdicts))}
+    for outcome in _OUTCOMES.values():
+        count = sum(verdict.outcome == outcome for verdict in verdicts)
+        details[outcome] = float(count)
     for severity in (*SEVERITIES, None):
-        group = [fact for fact in facts if fact.severity == severity]
+        group = [verdict for verdict in verdicts if verdict.fact.severity == severity]
         label = severity or "ungraded"
-        present = [fact for fact in group if fact.id not in verdicts.absent]
         details[f"{label}_facts"] = float(len(group))
-        details[f"{label}_present"] = float(len(present))
-    details["missing_critical"] = [
-        f"{fact.id}: {fact.text}"
-        for fact in facts
-        if fact.severity == "critical" and fact.id in verdicts.absent
+        details[f"{label}_stated"] = float(
+            sum(verdict.outcome == "stated" for verdict in group)
+        )
+    not_stated = [verdict for verdict in verdicts if verdict.outcome != "stated"]
+    details["not_stated_ungraded"] = float(
+        sum(verdict.fact.severity is None for verdict in not_stated)
+    )
+    details["missing_graded_critical"] = [
+        _named(verdict) for verdict in not_stated if verdict.fact.severity == "critical"
     ]
-    details["missing_ids"] = [fact.id for fact in facts if fact.id in verdicts.absent]
+    details["absent_facts"] = [
+        _named(verdict) for verdict in not_stated if verdict.outcome == "absent"
+    ]
+    details["partial_facts"] = [
+        _named(verdict) for verdict in not_stated if verdict.outcome == "partial"
+    ]
     return details
 
 
@@ -261,7 +226,7 @@ class FactCoverage:
     name: str
     kind: ArtifactKind
     group: str = "facts"
-    version: int = 1
+    version: int = 2
     judge: Asker | None = None
     facts_per_call: int = _DEFAULT_FACTS_PER_CALL
 
@@ -292,10 +257,10 @@ class FactCoverage:
         """Record the settings, and whether the language was ever checked.
 
         Fact lists are English so far. Text in another language still scores, but
-        nobody has measured how the judge does across languages.
+        it was checked only on a few Spanish transcripts.
         """
         return {
-            "prompts": "OmissionBench bd64b4e, pipeline_check_binary and refute",
+            "prompts": "adapted from OmissionBench bd64b4e pipeline_check_tri",
             "facts_per_call": self.facts_per_call,
             "checked": language == "en",
         }
@@ -311,32 +276,32 @@ class FactCoverage:
             return None
         checked = facts.must_say()
         text = _text(prediction, self.kind)
-        verdicts = _judge_facts(
+        verdicts = judge_facts(
             self.judge, text, checked, kind=self.kind, size=self.facts_per_call
         )
-        details = _details(checked, verdicts)
-        return Score(self.name, details["present"] / details["facts"], details)
+        details = _details(verdicts)
+        return Score(self.name, details["stated"] / details["facts"], details)
 
     def aggregate(self, scores: Sequence[Score]) -> dict[str, float]:
-        """Average per sample, pool facts by severity, and count critical misses.
+        """Average per sample, pool outcomes, and count samples missing a graded one.
 
-        `missing_critical` is the share of samples with at least one critical fact
-        that miss one or more. Severity keys appear only when some sample has such
+        `missing_graded_critical` is the share of samples with a fact graded critical
+        that leave one or more of them partial or absent. It knows only graded
+        facts: most are ungraded, so a sample it doesn't count may still miss
+        something important. Severity keys appear only when some sample has such
         facts.
         """
         total = sum(score.details["facts"] for score in scores)
-        present = sum(score.details["present"] for score in scores)
-        result = {
-            "mean": sum(score.value for score in scores) / len(scores),
-            "pooled": present / total,
-        }
+        result = {"mean": sum(score.value for score in scores) / len(scores)}
+        for outcome in _OUTCOMES.values():
+            result[outcome] = sum(score.details[outcome] for score in scores) / total
         for label in (*SEVERITIES, "ungraded"):
             facts = sum(score.details[f"{label}_facts"] for score in scores)
             if facts:
-                kept = sum(score.details[f"{label}_present"] for score in scores)
-                result[label] = kept / facts
+                stated = sum(score.details[f"{label}_stated"] for score in scores)
+                result[f"{label}_stated"] = stated / facts
         graded = [score for score in scores if score.details["critical_facts"]]
         if graded:
-            missing = sum(bool(score.details["missing_critical"]) for score in graded)
-            result["missing_critical"] = missing / len(graded)
+            missing = sum(bool(s.details["missing_graded_critical"]) for s in graded)
+            result["missing_graded_critical"] = missing / len(graded)
         return result

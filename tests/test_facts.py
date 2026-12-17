@@ -20,7 +20,6 @@ from scribe_eval.datasets.omissionbench import SHEETS, facts_from_sheet, load_fa
 from scribe_eval.datasets.prepared import PreparedDataset, write_dataset, write_sample
 from scribe_eval.metrics import METRICS, configure_metrics
 from scribe_eval.metrics import facts as facts_module
-from scribe_eval.metrics.facts import quote_in_text
 from scribe_eval.storage import read_jsonl
 from scribe_eval.telemetry import SampleTelemetry
 from scribe_eval.types import Prediction, Sample
@@ -43,41 +42,30 @@ FACTS = Facts(
 
 
 class ScriptedJudge:
-    """Answer from fixed sets of fact texts, recording every prompt.
+    """Answer from fixed labels by fact text, "full" by default, recording prompts.
 
-    Facts in `absent` are called absent by the check. The second look finds those in
-    `quotes`, answering with the given quote.
+    `labels` maps a fact's text to "partial" or "absent"; `quotes` maps a fact's
+    text to the quote given with a partial label.
     """
 
     def __init__(
-        self, absent: set[str], quotes: dict[str, tuple[str, str]] | None = None
+        self, labels: dict[str, str] | None = None, quotes: dict[str, str] | None = None
     ):
         """Keep the scripted answers."""
-        self.absent = absent
+        self.labels = labels or {}
         self.quotes = quotes or {}
         self.prompts: list[str] = []
 
     def ask(self, prompt: str, schema: dict) -> dict:
-        """Answer a check or a second look, telling them apart by schema."""
+        """Answer every fact the prompt lists, keyed as the schema asks."""
         self.prompts.append(prompt)
-        keys = schema["properties"]["verdicts"]["required"]
         texts = _listed_facts(prompt)
-        verdict_schema = schema["properties"]["verdicts"]["properties"][keys[0]]
-        if verdict_schema["type"] == "string":
-            answer = {key: _check(texts[key], self.absent) for key in keys}
-        else:
-            answer = {key: self._second_look(texts[key]) for key in keys}
-        return {"verdicts": answer}
-
-    def _second_look(self, text: str) -> dict:
-        """Return the scripted rescue, or none."""
-        found, quote = self.quotes.get(text, ("no", ""))
-        return {"found": found, "quote": quote}
-
-
-def _check(text: str, absent: set[str]) -> str:
-    """Give the scripted check verdict for one fact."""
-    return "absent" if text in absent else "present"
+        keys = [key for key in schema["required"] if key != "quotes"]
+        answer = {key: self.labels.get(texts[key], "full") for key in keys}
+        answer["quotes"] = {
+            key: self.quotes[texts[key]] for key in keys if texts[key] in self.quotes
+        }
+        return answer
 
 
 def _listed_facts(prompt: str) -> dict[str, str]:
@@ -91,14 +79,16 @@ def _listed_facts(prompt: str) -> dict[str, str]:
 
 
 class FixedJudge:
-    """Return one fixed answer, whatever the question."""
+    """Return one fixed answer, or raise, whatever the question."""
 
-    def __init__(self, answer: dict):
+    def __init__(self, answer: dict | Exception):
         """Keep the answer."""
         self.answer = answer
 
     def ask(self, prompt: str, schema: dict) -> dict:
-        """Return the fixed answer."""
+        """Return the fixed answer, or raise it."""
+        if isinstance(self.answer, Exception):
+            raise self.answer
         return self.answer
 
 
@@ -170,6 +160,12 @@ SHEET = {
         "must_contain": [
             {"fact": "F0", "evidence": "e0", "load_bearing": "high", "scope": "core"},
             {"fact": "F1", "evidence": "e1", "load_bearing": "medium", "scope": "core"},
+            {
+                "fact": "F2",
+                "evidence": "e2",
+                "load_bearing": "medium",
+                "scope": "contextual",
+            },
         ],
         "salience_traps": [
             {
@@ -219,6 +215,7 @@ class OmissionBenchTests(unittest.TestCase):
             {
                 "mc-0": ("F0", None, True),
                 "mc-1": ("F1", "critical", True),
+                "mc-2": ("F2", None, True),
                 "trap-0": ("T0 (correct handling: Record H0.)", "critical", True),
                 "trap-3": ("T3 (correct handling: Record H3.)", "supporting", True),
                 "not-0": ("N0", None, False),
@@ -250,91 +247,100 @@ class OmissionBenchTests(unittest.TestCase):
 
 
 class FactCoverageTests(unittest.TestCase):
-    def test_missing_facts_are_counted_by_severity_and_critical_ones_named(self):
-        judge = ScriptedJudge({"Allergic to penicillin.", "Lives with his sister."})
+    def test_outcomes_are_counted_by_severity_and_partial_is_never_stated(self):
+        judge = ScriptedJudge(
+            {
+                "Allergic to penicillin.": "partial",
+                "Lives with his sister.": "absent",
+            },
+            {"Allergic to penicillin.": "the NOTE"},
+        )
         result = score(judge)
-        self.assertEqual(result.value, 0.5)
         details = result.details
-        self.assertEqual(details["facts"], 4.0)
+        self.assertEqual(result.value, 0.5)
         self.assertEqual(
-            (details["critical_facts"], details["critical_present"]), (1, 0)
+            (details["stated"], details["partial"], details["absent"]), (2, 1, 1)
         )
         self.assertEqual(
-            (details["ungraded_facts"], details["ungraded_present"]), (1, 0)
+            (details["critical_facts"], details["critical_stated"]), (1, 0)
         )
-        self.assertEqual(details["supporting_present"], 1.0)
-        self.assertEqual(details["missing_critical"], ["a: Allergic to penicillin."])
-        self.assertEqual(details["missing_ids"], ["a", "c"])
+        self.assertEqual(
+            (details["ungraded_facts"], details["ungraded_stated"]), (1, 0)
+        )
+        self.assertEqual(details["not_stated_ungraded"], 1.0)
+        self.assertEqual(
+            details["missing_graded_critical"],
+            ["a: Allergic to penicillin. | quote: 'the NOTE'"],
+        )
+        self.assertEqual(details["absent_facts"], ["c: Lives with his sister."])
+        self.assertEqual(len(details["partial_facts"]), 1)
+
+    def test_a_partial_quote_the_text_lacks_is_marked(self):
+        judge = ScriptedJudge(
+            {"Non-smoker.": "partial"}, {"Non-smoker.": "never smoked, he said"}
+        )
+        partial = score(judge).details["partial_facts"]
+        self.assertEqual(
+            partial,
+            ["d: Non-smoker. | quote not found in the text: 'never smoked, he said'"],
+        )
 
     def test_wrong_claims_are_not_checked_and_severity_is_never_shown(self):
-        judge = ScriptedJudge(set())
+        judge = ScriptedJudge()
         score(judge)
         self.assertNotIn("Patient is a smoker.", "".join(judge.prompts))
         self.assertNotIn("critical", judge.prompts[0].split("REFERENCE FACTS")[1])
 
-    def test_a_second_look_rescues_only_with_a_quote_from_the_text(self):
+    def test_every_batch_counts(self):
         judge = ScriptedJudge(
-            {"Allergic to penicillin.", "Diarrhoea for four days.", "Non-smoker."},
-            {
-                "Allergic to penicillin.": ("full", "PENICILLIN   allergy"),
-                "Diarrhoea for four days.": ("partial", "loose stools"),
-                "Non-smoker.": ("full", "never smoked, he said"),
-            },
+            {"Allergic to penicillin.": "absent", "Non-smoker.": "absent"}
         )
-        result = score(judge, "Penicillin allergy. Loose stools since Monday.")
-        self.assertEqual(result.details["missing_ids"], ["d"])
-        self.assertEqual(result.details["rescued"], 2.0)
-        self.assertEqual(result.details["rescued_partial"], 1.0)
-        self.assertEqual(result.details["unverified_rescues"], 1.0)
-        self.assertEqual(result.details["missing_critical"], [])
-
-    def test_quotes_need_eight_characters_or_a_verbatim_head(self):
-        text = (
-            "Plan: amoxicillin 500 mg three times a day for five days, "
-            "with paracetamol as needed for fever."
-        )
-        self.assertTrue(quote_in_text("AMOXICILLIN 500  mg", text))
-        self.assertFalse(quote_in_text("500 mg", text))
-        self.assertFalse(quote_in_text("amoxicillin 250 mg", text))
-        head = text[6:66]
-        self.assertTrue(quote_in_text(head + " and something never said", text))
-        self.assertFalse(quote_in_text(head[1:] + " and something never said", text))
-
-    def test_facts_go_in_batches(self):
-        judge = ScriptedJudge(set())
-        score(judge, facts_per_call=3)
+        details = score(judge, facts_per_call=3).details
         self.assertEqual(len(judge.prompts), 2)
         self.assertEqual(list(_listed_facts(judge.prompts[1])), ["f1"])
+        self.assertEqual(
+            details["absent_facts"],
+            ["a: Allergic to penicillin.", "d: Non-smoker."],
+        )
 
-    def test_invalid_answers_fail_instead_of_counting(self):
+    def test_labels_are_read_by_key_not_by_position(self):
+        facts = tuple(Fact(f"m{n}", f"Fact number {n}.") for n in range(12))
+        labels = {f"Fact number {n}.": "absent" for n in (1, 9, 10)}
+        metric = METRICS["fact_coverage"].with_judge(ScriptedJudge(labels))
+        many = Facts(facts, "en", "t", "1", "l")
+        result = metric.score(prediction(note=Note("n")), sample(many))
+        absent = [name.split(":")[0] for name in result.details["absent_facts"]]
+        self.assertEqual(absent, ["m1", "m9", "m10"])
+
+    def test_invalid_or_failed_answers_fail_instead_of_counting(self):
+        full = {f"f{n}": "full" for n in range(1, 5)}
         answers = (
-            {"verdicts": {"f1": "present"}},
-            {"verdicts": {f"f{n}": "present" for n in range(1, 6)}},
-            {"verdicts": {f"f{n}": "maybe" for n in range(1, 5)}},
-            {"answer": "present"},
+            {"f1": "full", "quotes": {}},
+            {**full, "f3": "maybe", "quotes": {}},
+            {**full, "f2": None, "quotes": {}},
+            ValueError("The judge gave no valid answer"),
         )
         for answer in answers:
             with self.subTest(answer=answer), self.assertRaises(ValueError):
                 score(FixedJudge(answer))
 
-    def test_a_failed_second_look_fails_too(self):
-        class BrokenSecondLook(ScriptedJudge):
+    def test_a_failure_in_a_later_batch_fails_the_sample(self):
+        class FailsSecondCall(ScriptedJudge):
             def ask(self, prompt, schema):
-                """Check normally, then give a second look with a bad label."""
-                answer = super().ask(prompt, schema)
-                if "CLAIMED-MISSING" in prompt:
-                    answer["verdicts"]["f1"]["found"] = "yes"
-                return answer
+                """Answer once, then fail."""
+                if self.prompts:
+                    raise ValueError("The judge gave no valid answer")
+                return super().ask(prompt, schema)
 
         with self.assertRaises(ValueError):
-            score(BrokenSecondLook({"Non-smoker."}))
+            score(FailsSecondCall(), facts_per_call=3)
 
     def test_samples_without_facts_get_no_score(self):
-        metric = METRICS["fact_coverage"].with_judge(ScriptedJudge(set()))
+        metric = METRICS["fact_coverage"].with_judge(ScriptedJudge())
         self.assertIsNone(metric.score(prediction(note=Note("n")), sample(None)))
 
-    def test_transcripts_keep_speakers_and_come_first_in_every_prompt(self):
-        judge = ScriptedJudge({"Non-smoker."})
+    def test_transcripts_keep_speakers_and_come_first(self):
+        judge = ScriptedJudge({"Non-smoker.": "absent"})
         diarized = DiarizedTranscript(
             (Segment("Any allergies?", "doctor"), Segment("Penicillin.", "patient"))
         )
@@ -344,28 +350,30 @@ class FactCoverageTests(unittest.TestCase):
         prefix = (
             "TRANSCRIPT UNDER REVIEW:\ndoctor: Any allergies?\npatient: Penicillin."
         )
-        self.assertEqual(len(judge.prompts), 2)
-        for prompt in judge.prompts:
-            self.assertTrue(prompt.startswith(prefix))
+        self.assertTrue(judge.prompts[0].startswith(prefix))
 
     def test_text_that_looks_like_a_template_field_stays_text(self):
-        judge = ScriptedJudge(set())
+        judge = ScriptedJudge()
         score(judge, "Note with {facts_block} and {note} in it.")
         self.assertIn("Note with {facts_block} and {note} in it.", judge.prompts[0])
 
-    def test_aggregate_pools_facts_and_counts_samples_missing_a_critical_one(self):
+    def test_aggregate_counts_only_samples_with_a_graded_critical_fact(self):
         metric = METRICS["fact_coverage"]
+        no_critical = Facts((Fact("z", "Lives alone."),), "en", "t", "1", "l")
+        quiet = metric.with_judge(ScriptedJudge({"Lives alone.": "absent"}))
         scores = [
-            score(ScriptedJudge({"Allergic to penicillin."})),
-            score(ScriptedJudge(set())),
-            score(ScriptedJudge({"Lives with his sister.", "Non-smoker."})),
+            score(ScriptedJudge({"Allergic to penicillin.": "partial"})),
+            score(ScriptedJudge()),
+            score(ScriptedJudge({"Lives with his sister.": "absent"})),
+            quiet.score(prediction(note=Note("n")), sample(no_critical)),
         ]
         result = metric.aggregate(scores)
-        self.assertAlmostEqual(result["pooled"], 9 / 12)
-        self.assertAlmostEqual(result["mean"], (0.75 + 1 + 0.5) / 3)
-        self.assertAlmostEqual(result["critical"], 2 / 3)
-        self.assertAlmostEqual(result["ungraded"], 2 / 3)
-        self.assertAlmostEqual(result["missing_critical"], 1 / 3)
+        self.assertAlmostEqual(result["mean"], (0.75 + 1 + 0.75 + 0) / 4)
+        self.assertAlmostEqual(result["stated"], 10 / 13)
+        self.assertAlmostEqual(result["partial"], 1 / 13)
+        self.assertAlmostEqual(result["critical_stated"], 2 / 3)
+        self.assertAlmostEqual(result["ungraded_stated"], 2 / 4)
+        self.assertAlmostEqual(result["missing_graded_critical"], 1 / 3)
 
     def test_settings_are_checked(self):
         with self.assertRaises(ValueError):
@@ -373,20 +381,14 @@ class FactCoverageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             configure_metrics({"fact_coverage": {"batch": 3}}, judge=None)
 
-    def test_note_prompts_are_omissionbench_verbatim(self):
-        # SHA-256 from w2_prompts/PROMPTS.sha256 in composo-ai/omission-bench, bd64b4e.
-        published = {
-            "pipeline_check_binary.txt": (
-                "b5338cc78e684e96db6fcd8f03d430d9116e3945713e685cf1fc709e8a538c2d"
-            ),
-            "pipeline_refute.txt": (
-                "0d28769d43e8a49eee1dcdf192150694f78578143d31c519df781820ab838417"
-            ),
-        }
+    def test_note_instructions_are_omissionbench_verbatim(self):
+        # SHA-256 of pipeline_check_tri.txt in composo-ai/omission-bench at bd64b4e,
+        # up to "Answer with one entry"; the whole file's is 47406081...
+        published = "62e3948448350d9fef6cae652e107e942e09f9890a9b9ee4f4f6eca7bd0ad8e7"
         folder = Path(facts_module.__file__).parent / "assets" / "omissionbench"
-        for name, digest in published.items():
-            data = (folder / name).read_bytes()
-            self.assertEqual(hashlib.sha256(data).hexdigest(), digest)
+        text = (folder / "note_check.txt").read_text(encoding="utf-8")
+        head = text.partition("Answer with one entry per fact ID")[0]
+        self.assertEqual(hashlib.sha256(head.encode()).hexdigest(), published)
 
 
 class FactCoverageRunTests(unittest.TestCase):
@@ -413,17 +415,17 @@ class FactCoverageRunTests(unittest.TestCase):
                 data_directory=root / "data",
                 run_directory=root / "run",
                 pipeline=FakePipeline(),
-                judge=ScriptedJudge({"Allergic to penicillin."}),
+                judge=ScriptedJudge({"Allergic to penicillin.": "absent"}),
             )
             metrics = results["datasets"]["tiny"]["metrics"]
             for name in ("fact_coverage", "transcript_fact_coverage"):
                 self.assertEqual(metrics[name]["n"], 1)
-                self.assertEqual(metrics[name]["missing_critical"], 1.0)
+                self.assertEqual(metrics[name]["missing_graded_critical"], 1.0)
             rows = read_jsonl(run / "datasets" / "tiny" / "scores.jsonl")
             named = {
-                row["metric"]: row["details"]["missing_critical"]
+                row["metric"]: row["details"]["missing_graded_critical"]
                 for row in rows
-                if "missing_critical" in row["details"]
+                if "missing_graded_critical" in row["details"]
             }
             self.assertEqual(
                 named,
