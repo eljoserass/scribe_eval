@@ -37,9 +37,9 @@ class JudgeConfig:
     """Where the judge runs. Clinical text only leaves the machine if allowed.
 
     Attributes:
-        context_tokens: The server's context window. Ollama cuts a prompt that
-            doesn't fit without any error, so when this is set, an answer whose
-            prompt reached it fails instead of counting.
+        context_tokens: The server's context window, when known. Ollama cuts a
+            prompt that doesn't fit without any error, so an answer whose prompt
+            reached it fails instead of counting.
     """
 
     base_url: str
@@ -105,23 +105,34 @@ class Judge:
             answer = json.loads(content)
         except (OSError, KeyError, IndexError, json.JSONDecodeError) as error:
             raise ValueError(f"The judge gave no valid answer: {error}") from error
-        self._check_context(payload)
+        self._check_context(prompt, payload)
         return answer
 
-    def _check_context(self, payload: dict) -> None:
-        """Refuse an answer to a prompt that may have been cut to fit the context.
+    def _check_context(self, prompt: str, payload: dict) -> None:
+        """Refuse an answer to a prompt the server may have cut to fit its context.
+
+        The server reports how many tokens it read. A token never holds two words,
+        so a prompt read as fewer tokens than it has words was cut. That catches a
+        prompt cut well short, not one barely over the limit. With `context_tokens`
+        set, a prompt that reached it fails too.
 
         Raises:
-            ValueError: If the prompt reached `context_tokens`, or the server didn't
-                say how long it was.
+            ValueError: If a check fails, or `context_tokens` is set and the server
+                didn't report the prompt's length.
         """
-        limit = self.config.context_tokens
-        if limit is None:
-            return
         used = payload.get("usage", {}).get("prompt_tokens")
+        limit = self.config.context_tokens
         if used is None:
-            raise ValueError("The judge reported no prompt length to check.")
-        if used >= limit:
+            if limit is not None:
+                raise ValueError("The judge reported no prompt length to check.")
+            return
+        words = len(prompt.split())
+        if used < words:
+            raise ValueError(
+                f"The judge read {used} tokens of a {words}-word prompt, so the "
+                "server cut it. Give the judge a larger context."
+            )
+        if limit is not None and used >= limit:
             raise ValueError(
                 f"The prompt took {used} of the judge's {limit} context tokens, so "
                 "the server may have cut it. Give the judge a larger context."

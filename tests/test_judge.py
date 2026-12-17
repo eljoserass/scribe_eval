@@ -1,4 +1,8 @@
-"""Check that the judge refuses answers to prompts the server may have cut."""
+"""Check that the judge refuses answers to prompts the server may have cut.
+
+Measured on the local Ollama with medgemma:27b, a prompt of N words read as at least
+N + 9 tokens, in English, Spanish, Arabic, digits, and repeated short words.
+"""
 
 import json
 import tempfile
@@ -45,7 +49,9 @@ class JudgeContextTests(unittest.TestCase):
         self.server.server_close()
         self.directory.cleanup()
 
-    def ask(self, usage: dict | None, context_tokens: int | None) -> dict:
+    def ask(
+        self, usage: dict | None, context_tokens: int | None, prompt: str = "q"
+    ) -> dict:
         """Ask once, with the server reporting the given usage."""
         payload = {"choices": [{"message": {"content": '{"ok": true}'}}]}
         if usage is not None:
@@ -53,7 +59,7 @@ class JudgeContextTests(unittest.TestCase):
         _Server.payload = payload
         config = JudgeConfig(self.url, "m", context_tokens=context_tokens)
         self.asked += 1
-        return Judge(config, self.cache(self.asked)).ask("q", {})
+        return Judge(config, self.cache(self.asked)).ask(prompt, {})
 
     def cache(self, number: int) -> Path:
         """Give each question its own cache, so none is answered from another."""
@@ -67,6 +73,12 @@ class JudgeContextTests(unittest.TestCase):
     def test_shorter_prompts_pass_and_no_limit_means_no_check(self):
         self.assertEqual(self.ask({"prompt_tokens": 4095}, 4096), {"ok": True})
         self.assertEqual(self.ask(None, None), {"ok": True})
+
+    def test_fewer_tokens_than_words_means_the_prompt_was_cut(self):
+        prompt = "Patient denies chest pain. " * 2000
+        with self.assertRaisesRegex(ValueError, "4096 tokens of a 8000-word"):
+            self.ask({"prompt_tokens": 4096}, None, prompt)
+        self.assertEqual(self.ask({"prompt_tokens": 8009}, None, prompt), {"ok": True})
 
     def test_a_limit_without_a_reported_length_fails(self):
         with self.assertRaisesRegex(ValueError, "no prompt length"):
