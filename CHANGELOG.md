@@ -22,9 +22,16 @@ break interfaces.
 - `scripts/setup_berta.sh` installs Berta's environment and links the models on
   Linux and macOS, and `experiments/primock57/berta_smoke.toml` and
   `berta_full.toml` run PriMock57 with Scribnic's metrics.
+- ACI-BENCH, `scribe-eval prepare aci_bench`: 207 role-played visits with speaker
+  turns, full reference notes, the official splits `train`, `valid`, and `test1` to
+  `test3`, and each visit's subset in metadata. No audio. Its counts match the
+  paper, and `rouge_1` and `rouge_2` reproduce the paper's scores on 61 published
+  prediction files.
 
 ### Changed
 
+- Prepared datasets can keep their own splits instead of a single `all`. Validation
+  names the splits and inputs a dataset has when an experiment asks for another.
 - Experiments are grouped by dataset and named after their pipeline, as in
   `experiments/primock57/scribnic_full.toml`. Each says whether it runs a scribe out of
   the box or a hybrid.
