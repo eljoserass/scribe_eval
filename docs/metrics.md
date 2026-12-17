@@ -128,9 +128,10 @@ The judge is any OpenAI-compatible server, set in `[judge]`. It must be local un
 `allow_remote = true`, since prompts contain clinical text. Answers are cached in
 `judge_cache.jsonl`, so `scribe-eval score` costs nothing the second time.
 
-The server's context must hold the longest prompt: Ollama cuts longer ones without an
-error, so the judge fails an answer when the server read fewer tokens than the prompt
-has words, or, with `context_tokens` set in `[judge]`, when the prompt reached it.
+`context_tokens` in `[judge]` is required: the server's context, in tokens. Ollama
+defaults to 4,096 and cuts longer prompts without an error, so the judge fails an
+answer whose prompt reached the limit. Set it to the server's real context; a larger
+number hides the cut. Answers that miss a required key or label aren't cached.
 
 ```bash
 llama-server -m Qwen3.5-4B-Q8_0.gguf --port 8090 --alias judge -c 16384 --cache-ram 0

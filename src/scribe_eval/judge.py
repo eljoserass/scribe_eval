@@ -37,9 +37,9 @@ class JudgeConfig:
     """Where the judge runs. Clinical text only leaves the machine if allowed.
 
     Attributes:
-        context_tokens: The server's context window, when known. Ollama cuts a
-            prompt that doesn't fit without any error, so an answer whose prompt
-            reached it fails instead of counting.
+        context_tokens: The server's context window. Ollama cuts a prompt that
+            doesn't fit without any error, so an answer whose prompt reached it
+            fails instead of counting. Experiments must set it; None checks nothing.
     """
 
     base_url: str
@@ -75,10 +75,35 @@ class Judge:
         return self._answers
 
     def _key(self, prompt: str, schema: dict) -> str:
-        """Identify a question, including who is asked."""
-        data = [self.config.model, self.config.options, prompt, schema]
+        """Identify a question, including who is asked and how much it can read."""
+        config = self.config
+        data = [config.model, config.options, config.context_tokens, prompt, schema]
         text = json.dumps(data, sort_keys=True, ensure_ascii=False)
         return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+    def _check_context(self, payload: dict) -> None:
+        """Refuse an answer to a prompt the server may have cut to fit its context.
+
+        A server that cuts a prompt reads exactly as many tokens as its context
+        holds, so a prompt that reached `context_tokens` fails. Without that setting
+        nothing is checked.
+
+        Raises:
+            ValueError: If the prompt reached `context_tokens`, or the server didn't
+                say how long it was.
+        """
+        limit = self.config.context_tokens
+        if limit is None:
+            return
+        usage = payload.get("usage") or {}
+        used = usage.get("prompt_tokens")
+        if not isinstance(used, int):
+            raise ValueError("The judge reported no prompt length to check.")
+        if used >= limit:
+            raise ValueError(
+                f"The prompt took {used} of the judge's {limit} context tokens, so "
+                "the server may have cut it. Give the judge a larger context."
+            )
 
     def _request(self, prompt: str, schema: dict) -> dict:
         """Call the model, asking the server to enforce the schema."""
@@ -103,46 +128,53 @@ class Judge:
                 payload = json.load(response)
             content = payload["choices"][0]["message"]["content"]
             answer = json.loads(content)
-        except (OSError, KeyError, IndexError, json.JSONDecodeError) as error:
+            self._check_context(payload)
+        except (
+            OSError,
+            KeyError,
+            IndexError,
+            TypeError,
+            AttributeError,
+            json.JSONDecodeError,
+        ) as error:
             raise ValueError(f"The judge gave no valid answer: {error}") from error
-        self._check_context(prompt, payload)
         return answer
 
-    def _check_context(self, prompt: str, payload: dict) -> None:
-        """Refuse an answer to a prompt the server may have cut to fit its context.
-
-        The server reports how many tokens it read. A token never holds two words,
-        so a prompt read as fewer tokens than it has words was cut. That catches a
-        prompt cut well short, not one barely over the limit. With `context_tokens`
-        set, a prompt that reached it fails too.
+    def ask(self, prompt: str, schema: dict) -> dict:
+        """Answer from the cache, or ask the model and remember a valid result.
 
         Raises:
-            ValueError: If a check fails, or `context_tokens` is set and the server
-                didn't report the prompt's length.
+            ValueError: If the model fails or its answer breaks the schema. Such an
+                answer isn't cached, so asking again can succeed.
         """
-        used = payload.get("usage", {}).get("prompt_tokens")
-        limit = self.config.context_tokens
-        if used is None:
-            if limit is not None:
-                raise ValueError("The judge reported no prompt length to check.")
-            return
-        words = len(prompt.split())
-        if used < words:
-            raise ValueError(
-                f"The judge read {used} tokens of a {words}-word prompt, so the "
-                "server cut it. Give the judge a larger context."
-            )
-        if limit is not None and used >= limit:
-            raise ValueError(
-                f"The prompt took {used} of the judge's {limit} context tokens, so "
-                "the server may have cut it. Give the judge a larger context."
-            )
-
-    def ask(self, prompt: str, schema: dict) -> dict:
-        """Answer from the cache, or ask the model and remember the result."""
         key = self._key(prompt, schema)
         answers = self._cached()
         if key not in answers:
-            answers[key] = self._request(prompt, schema)
-            append_jsonl(self.cache_path, {"key": key, "answer": answers[key]})
+            answer = self._request(prompt, schema)
+            check_answer(answer, schema)
+            answers[key] = answer
+            append_jsonl(self.cache_path, {"key": key, "answer": answer})
         return answers[key]
+
+
+def check_answer(answer: object, schema: dict) -> None:
+    """Check the parts of a JSON schema judges here use: required keys and enums.
+
+    Servers are asked to enforce the schema, but not all do.
+
+    Raises:
+        ValueError: If a required key is missing or a value isn't in its enum.
+    """
+    if not isinstance(answer, dict):
+        raise ValueError(f"The judge's answer isn't an object: {answer!r}")
+    missing = [key for key in schema.get("required", ()) if key not in answer]
+    if missing:
+        raise ValueError(f"The judge's answer lacks {missing}: {answer!r}")
+    for key, rules in schema.get("properties", {}).items():
+        allowed = rules.get("enum")
+        if key not in answer or allowed is None:
+            continue
+        value = answer[key]
+        # True == 1 in Python, so a boolean must not pass for an integer label.
+        if isinstance(value, bool) or value not in allowed:
+            raise ValueError(f"The judge's {key} is {value!r}, not one of {allowed}.")

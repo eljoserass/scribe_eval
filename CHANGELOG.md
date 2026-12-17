@@ -32,9 +32,12 @@ break interfaces.
 
 ### Fixed
 
-- The judge fails an answer whose prompt the server cut to fit its context, as Ollama
-  does without an error, instead of scoring it. `context_tokens` in `[judge]` also
-  catches prompts barely over the limit.
+- `[judge]` now requires `context_tokens`, the server's context. An answer whose
+  prompt reached it fails instead of scoring, since Ollama cuts longer prompts without
+  an error. The context is part of the cache key.
+- The judge checks an answer's required keys and labels before caching it, so a bad
+  answer fails once and the next try asks again. A reply with `null` content, usage,
+  or choices fails cleanly instead of crashing.
 
 ### Changed
 

@@ -92,6 +92,11 @@ def _judge_config(data: dict | None) -> JudgeConfig | None:
     if data is None:
         return None
     _check_keys(data, _JUDGE_KEYS, "judge")
+    if not isinstance(data.get("context_tokens"), int):
+        raise ValueError(
+            "[judge] needs context_tokens, the server's context in tokens: a server "
+            "may cut a longer prompt without saying so."
+        )
     return JudgeConfig(
         data["base_url"],
         data["model"],
