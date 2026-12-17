@@ -237,6 +237,10 @@ The rule fixed beforehand, at least 12 of 15 changes and at most 10% of clean fa
 is met by Opus and not by Haiku. Opus missed "non-smoker" becoming "ex-smoker" and
 the A&E instruction becoming an urgent appointment; Haiku missed those and four more.
 
+So the result depends on the judge. Use one at the level of Opus 5.5, name it beside
+every result, and never compare coverage from different judges. These 15 changes also
+led to the three-way answers, so they are not an independent test of them.
+
 Version 1, with a binary check and a second look, ran 19 of 40 sampled OmissionBench
 pairs, in consultation ID order until the budget ran out, with Haiku. It flagged 9
 errored notes, against 6 for their pipeline's released verdicts on the same pairs:
@@ -245,8 +249,9 @@ difference is shown. On real PriMock57 notes it gave 71% coverage to 4 clinician
 notes and 70% to 4 notes from a small local model.
 
 Not checked: other judges, other languages, other datasets, agreement with
-clinicians, how much answers vary between runs, and whether 40 facts per call
-changes three-way answers. For the binary check of version 1, asking about one fact
+clinicians, and whether 40 facts per call changes three-way answers. Asked twice about
+18 notes of 3 PriMock57 consultations, in English and Spanish, Opus changed 28 of 678
+answers (4%). Haiku, asked twice about 2 notes, changed 16 of 69. For the binary check of version 1, asking about one fact
 per call changed 2 of 20 answers, and repeating the grouped call changed none.
 
 ## Model metrics
