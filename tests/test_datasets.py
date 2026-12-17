@@ -261,6 +261,15 @@ class AciBenchDialogueTests(unittest.TestCase):
             self.segments[4].text, "[ inaudible 00:09:25 ] sick every month ."
         )
 
+    def test_corrections_include_deleted_words(self):
+        edits = aci_bench.asr_corrections(
+            "take fifty by mouth daily", "take 15 by daily"
+        )
+        self.assertEqual(
+            edits,
+            [{"asr": "fifty", "corrected": "15"}, {"asr": "mouth", "corrected": ""}],
+        )
+
     def test_blank_lines_and_bare_tags_leave_no_empty_turn(self):
         self.assertEqual(len(self.segments), 5)
         self.assertTrue(all(segment.text for segment in self.segments))
@@ -276,23 +285,62 @@ ACI_FILES = [
 ]
 
 
+# Columns of the challenge metadata files, in the repository's order.
+ACI_METADATA = [
+    "dataset",
+    "encounter_id",
+    "id",
+    "doctor_name",
+    "patient_gender",
+    "patient_age",
+    "patient_firstname",
+    "patient_familyname",
+    "cc",
+    "2nd_complaints",
+]
+
+
+def write_csv(path: Path, header: list[str], rows: list[list[str]]) -> None:
+    """Write a CSV file as the repository does, with quoted multi-line fields."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(header)
+        writer.writerows(rows)
+
+
 def write_aci_checkout(root: Path) -> None:
-    """Write the challenge files of a fake checkout: one encounter per split."""
-    directory = root / "data" / "challenge_data"
-    directory.mkdir(parents=True)
+    """Write the files of a fake checkout: one encounter per split.
+
+    The `aci` encounters also get a corrected ASR file; test1's fixes one word.
+    """
+    challenge = root / "data" / "challenge_data"
+    experiments = root / "data" / "src_experiment_data"
     for number, (split, prefix, subset) in enumerate(ACI_FILES, 1):
         encounter = f"D2N{number:03d}"
-        data = directory / f"{prefix}.csv"
-        with data.open("w", encoding="utf-8", newline="") as stream:
-            writer = csv.writer(stream)
-            writer.writerow(["dataset", "encounter_id", "dialogue", "note"])
-            dialogue = f"[doctor] hello {split} .\n[patient] hi ."
-            writer.writerow([subset, encounter, dialogue, f"  NOTE {split}\n\nPLAN\n"])
-        metadata = directory / f"{prefix}_metadata.csv"
-        with metadata.open("w", encoding="utf-8", newline="") as stream:
-            writer = csv.writer(stream)
-            writer.writerow(["dataset", "encounter_id", "id", "cc", "2nd_complaints"])
-            writer.writerow([subset, encounter, f"X{number}", "back pain", "gout; "])
+        source_id = f"X{number}"
+        dialogue = f"[doctor] hello {split} .\n[patient] hi ."
+        note = f"  NOTE {split}\n\nPLAN\n"
+        row = [subset, encounter, dialogue, note]
+        write_csv(
+            challenge / f"{prefix}.csv",
+            ["dataset", "encounter_id", "dialogue", "note"],
+            [row],
+        )
+        details = [subset, encounter, source_id, "", "male", "50", "Ann", "Lee"]
+        details += [f"pain {number}", "gout; "]
+        write_csv(challenge / f"{prefix}_metadata.csv", ACI_METADATA, [details])
+        if subset == "aci":
+            fixed = dialogue.replace("hello test1", "hello test one")
+            row = [subset, source_id, fixed, note]
+            header = ["dataset", "id", "dialogue", "note"]
+            write_csv(experiments / f"{split}_aci_asrcorr.csv", header, [row])
+        else:
+            write_csv(
+                experiments / f"{split}_aci_asrcorr.csv",
+                ["dataset", "id", "dialogue", "note"],
+                [],
+            )
 
 
 class AciBenchTests(unittest.TestCase):
@@ -323,10 +371,50 @@ class AciBenchTests(unittest.TestCase):
         sample = dataset.sample("D2N002")
         self.assertEqual(sample.split, "valid")
         self.assertEqual(sample.metadata["subset"], "virtscribe")
-        self.assertEqual(sample.metadata["transcription"], "human")
         self.assertEqual(sample.metadata["source_id"], "X2")
+        self.assertEqual(sample.metadata["chief_complaint"], "pain 2")
         self.assertEqual(sample.metadata["secondary_complaints"], ["gout"])
-        self.assertEqual(dataset.sample("D2N003").metadata["transcription"], "asr")
+
+    def test_only_aci_transcripts_are_asr(self):
+        dataset = self.prepare()
+        made = {
+            sample_id: dataset.sample(sample_id).metadata["transcription"]
+            for sample_id in ("D2N001", "D2N002", "D2N003")
+        }
+        self.assertEqual(made, {"D2N001": "human", "D2N002": "human", "D2N003": "asr"})
+
+    def test_aci_visits_list_what_the_corrected_asr_fixes(self):
+        dataset = self.prepare()
+        self.assertEqual(
+            dataset.sample("D2N003").metadata["asr_corrections"],
+            [{"asr": "test1", "corrected": "test one"}],
+        )
+        self.assertEqual(dataset.sample("D2N004").metadata["asr_corrections"], [])
+        self.assertNotIn("asr_corrections", dataset.sample("D2N001").metadata)
+
+    def test_downloads_every_file_from_the_pinned_commit(self):
+        checkout = self.root / "checkout"
+        requested = []
+
+        def fetch(url: str) -> bytes:
+            """Serve the fake checkout, recording what was asked for."""
+            requested.append(url)
+            prefix = "https://raw.githubusercontent.com/wyim/aci-bench/"
+            commit = "e75b383172195414a7a68843ec4876e83e5409f7/"
+            self.assertTrue(url.startswith(prefix + commit), url)
+            return (checkout / url.removeprefix(prefix + commit)).read_bytes()
+
+        with mock.patch.object(aci_bench, "_fetch", fetch):
+            aci_bench.prepare(self.root / "downloaded")
+        files = {url.rsplit("/", 1)[1] for url in requested}
+        expected = {f"{prefix}.csv" for _, prefix, _ in ACI_FILES}
+        expected |= {f"{prefix}_metadata.csv" for _, prefix, _ in ACI_FILES}
+        expected |= {f"{split}_aci_asrcorr.csv" for split, _, _ in ACI_FILES}
+        self.assertEqual(files, expected)
+        self.assertEqual(len(requested), 15)
+        self.assertEqual(
+            PreparedDataset(self.root / "downloaded").splits["test3"], ["D2N005"]
+        )
 
     def test_transcript_and_note_without_audio(self):
         dataset = self.prepare()
@@ -347,6 +435,12 @@ class AciBenchTests(unittest.TestCase):
     def test_unknown_id_is_an_error(self):
         with self.assertRaisesRegex(ValueError, "D2N999"):
             self.prepare(ids=["D2N999"])
+
+    def test_subsets_that_disagree_are_an_error(self):
+        path = self.root / "checkout/data/challenge_data/train_metadata.csv"
+        path.write_text(path.read_text().replace("virtassist", "virtscribe"))
+        with self.assertRaisesRegex(ValueError, "subset for D2N001"):
+            self.prepare()
 
     def test_metadata_for_another_encounter_is_an_error(self):
         path = self.root / "checkout/data/challenge_data/valid_metadata.csv"

@@ -1,7 +1,7 @@
 """Check the ACI-BENCH converter and ROUGE against the dataset's own paper and files.
 
 Opt-in, since it needs the data: set `ACI_BENCH_CHECKOUT` to a clone of
-wyim/aci-bench at `aci_bench.COMMIT`. It takes about ten seconds.
+wyim/aci-bench at `aci_bench.COMMIT`. It takes about fifteen seconds.
 
 Yim et al., Scientific Data 10, 586 (2023): Table 3 has the corpus statistics and
 Table 6 the full-note scores on test1. `results/` holds the authors' own scores.
@@ -15,8 +15,6 @@ import tempfile
 import unittest
 from pathlib import Path
 from statistics import fmean
-
-from rouge_score import rouge_scorer
 
 from scribe_eval.artifacts import Note
 from scribe_eval.datasets import aci_bench
@@ -47,6 +45,12 @@ TABLE_6 = {
     "LED_clinicalnlp_taskB_test1_full": (28.37, 5.52, 22.78),
     "transcript_clinicalnlp_taskB_test1": (32.84, 12.53, 30.61),
 }
+# Visits whose ASR differs from data/src_experiment_data/*_aci_asrcorr.csv, found with a
+# word diff written apart from the converter.
+CORRECTED_VISITS = sorted(
+    "D2N036 D2N037 D2N049 D2N050 D2N060 D2N061 D2N081 D2N116 D2N149 D2N150 D2N156 "
+    "D2N157 D2N159 D2N187 D2N198 D2N205 D2N206".split()
+)
 # Half a unit in the last printed digit.
 ROUNDING = 0.005 + 1e-9
 
@@ -151,17 +155,24 @@ class AciBenchPublishedTests(unittest.TestCase):
                     abs(self.score(stem, "rouge_2") - rouge_2), ROUNDING
                 )
 
-    def test_table_6_rouge_l_is_rouge_lsum(self):
-        scorer = rouge_scorer.RougeScorer(["rougeLsum"])
+    def test_rouge_lsum_matches_table_6_rouge_l(self):
+        # evaluation/manuscript_table.ipynb fills the ROUGE-L column with rougeLsum.
         for stem, (_, _, rouge_l) in TABLE_6.items():
-            path = self.checkout / "baselines" / "predictions" / f"{stem}.csv"
-            scores = []
-            for row in read_rows(path):
-                reference = self.dataset.sample(row["encounter_id"]).artifact("note")
-                result = scorer.score(reference.text, row["note"])["rougeLsum"]
-                scores.append(result.fmeasure)
             with self.subTest(predictions=stem):
-                self.assertLessEqual(abs(100 * fmean(scores) - rouge_l), ROUNDING)
+                score = self.score(stem, "rouge_lsum")
+                self.assertLessEqual(abs(score - rouge_l), ROUNDING)
+
+    def test_corrections_are_listed_for_the_17_visits_they_change(self):
+        corrected = {}
+        for ids in self.dataset.splits.values():
+            for sample_id in ids:
+                metadata = self.dataset.sample(sample_id).metadata
+                if metadata.get("asr_corrections"):
+                    corrected[sample_id] = metadata["asr_corrections"]
+        self.assertEqual(sorted(corrected), CORRECTED_VISITS)
+        self.assertEqual(corrected["D2N036"], [{"asr": "right", "corrected": "left"}])
+        self.assertEqual(corrected["D2N159"], [{"asr": "mouth", "corrected": ""}])
+        self.assertEqual(len(corrected["D2N081"]), 6)
 
     def test_rouge_l_matches_the_authors_own_rouge_l(self):
         stem = "LED_clinicalnlp_taskC_test2_division_combined"

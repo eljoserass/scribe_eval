@@ -7,10 +7,12 @@ https://doi.org/10.1038/s41597-023-02487-3
 The converter reads the challenge files: the ones behind MEDIQA-Chat 2023,
 MEDIQA-Sum 2023, the paper's result tables, and MedHELM. Their transcripts are human
 for the `virtassist` and `virtscribe` subsets and uncorrected ASR for `aci`. The
-repository's alternative versions, in `src_experiment_data`, aren't converted.
+human-corrected ASR in `src_experiment_data` isn't converted; it is only compared
+with the default, to record which `aci` visits have errors it fixes.
 """
 
 import csv
+import difflib
 import re
 import urllib.request
 from collections.abc import Sequence
@@ -25,6 +27,7 @@ REPOSITORY = "wyim/aci-bench"
 COMMIT = "e75b383172195414a7a68843ec4876e83e5409f7"
 _RAW_URL = f"https://raw.githubusercontent.com/{REPOSITORY}/{COMMIT}"
 _CHALLENGE_DATA = "data/challenge_data"
+_SOURCE_EXPERIMENTS = "data/src_experiment_data"
 
 # Official split, and the prefix of its files in the challenge data.
 SPLIT_FILES = {
@@ -94,10 +97,15 @@ def _split_paths(source: Path, split: str) -> tuple[Path, Path]:
     return directory / f"{prefix}.csv", directory / f"{prefix}_metadata.csv"
 
 
+def _corrected_path(source: Path, split: str) -> Path:
+    """Locate a split's human-corrected ASR for the `aci` subset."""
+    return source / _SOURCE_EXPERIMENTS / f"{split}_aci_asrcorr.csv"
+
+
 def _download(source: Path) -> None:
-    """Download the challenge files from the pinned commit unless already there."""
+    """Download the files the converter reads from the pinned commit, if missing."""
     for split in SPLIT_FILES:
-        for path in _split_paths(source, split):
+        for path in (*_split_paths(source, split), _corrected_path(source, split)):
             if path.exists():
                 continue
             relative = path.relative_to(source).as_posix()
@@ -153,6 +161,41 @@ def read_split(source: Path, split: str) -> list[Encounter]:
     return encounters
 
 
+def read_corrected_asr(source: Path) -> dict[str, str]:
+    """Read the human-corrected ASR dialogues of the `aci` subset.
+
+    Returns:
+        Dialogues by source ID, such as `ACI001`.
+    """
+    corrected = {}
+    for split in SPLIT_FILES:
+        for row in _read_csv(_corrected_path(source, split)):
+            corrected[row["id"]] = row["dialogue"]
+    return corrected
+
+
+def asr_corrections(asr: str, corrected: str) -> list[dict[str, str]]:
+    """List the word edits that turn an ASR dialogue into its corrected version.
+
+    Returns:
+        One `{"asr": ..., "corrected": ...}` per edit, in dialogue order. Either side
+        may be empty. The list is empty when both agree word for word.
+    """
+    asr_words = asr.split()
+    corrected_words = corrected.split()
+    matcher = difflib.SequenceMatcher(None, asr_words, corrected_words, autojunk=False)
+    edits = []
+    for operation, asr_start, asr_end, start, end in matcher.get_opcodes():
+        if operation != "equal":
+            edits.append(
+                {
+                    "asr": " ".join(asr_words[asr_start:asr_end]),
+                    "corrected": " ".join(corrected_words[start:end]),
+                }
+            )
+    return edits
+
+
 def _select(
     encounters: list[Encounter], ids: Sequence[str] | None, limit: int | None
 ) -> list[Encounter]:
@@ -172,19 +215,35 @@ def _select(
     return selected
 
 
-def _convert(encounter: Encounter, output: Path) -> None:
-    """Write one encounter in the common format."""
+def _convert(encounter: Encounter, output: Path, corrected: dict[str, str]) -> None:
+    """Write one encounter in the common format.
+
+    Args:
+        encounter: The visit to write.
+        output: Prepared dataset directory.
+        corrected: Corrected ASR dialogues by source ID. An `aci` visit's metadata
+            lists the edits between its transcript and this version.
+
+    Raises:
+        ValueError: If an `aci` visit has no corrected version.
+    """
+    metadata: dict[str, object] = {
+        "subset": encounter.subset,
+        "transcription": TRANSCRIPTION[encounter.subset],
+        "source_id": encounter.source_id,
+        "chief_complaint": encounter.chief_complaint,
+        "secondary_complaints": list(encounter.secondary_complaints),
+    }
+    if encounter.subset == "aci":
+        if encounter.source_id not in corrected:
+            raise ValueError(f"No corrected ASR for {encounter.id}.")
+        fixed = corrected[encounter.source_id]
+        metadata["asr_corrections"] = asr_corrections(encounter.dialogue, fixed)
     write_sample(
         output,
         encounter.id,
         [parse_dialogue(encounter.dialogue), Note(encounter.note)],
-        {
-            "subset": encounter.subset,
-            "transcription": TRANSCRIPTION[encounter.subset],
-            "source_id": encounter.source_id,
-            "chief_complaint": encounter.chief_complaint,
-            "secondary_complaints": list(encounter.secondary_complaints),
-        },
+        metadata,
     )
 
 
@@ -198,12 +257,14 @@ def prepare(
     """Convert ACI-BENCH with its official splits, downloading what is missing.
 
     Each encounter becomes a sample named after its MEDIQA ID, such as `D2N001`,
-    with a diarized transcript, a reference note, and its subset in metadata.
+    with a diarized transcript, a reference note, and its subset in metadata. `aci`
+    samples also list `asr_corrections`, the edits the corrected ASR makes.
 
     Args:
         output: Prepared dataset directory.
         source: A copy of the repository. Defaults to `<output>/raw`, where the
-            challenge files are downloaded from a pinned commit when missing.
+            challenge files and the corrected `aci` transcripts are downloaded from
+            a pinned commit when missing.
         ids: Encounters to convert; all by default.
         limit: Keep only the first encounters, in ID order.
 
@@ -216,8 +277,9 @@ def prepare(
     encounters = [
         encounter for split in SPLIT_FILES for encounter in read_split(source, split)
     ]
+    corrected = read_corrected_asr(source)
     for encounter in _select(encounters, ids, limit):
-        _convert(encounter, output)
+        _convert(encounter, output, corrected)
 
     splits = {split: [] for split in SPLIT_FILES}
     for encounter in encounters:
