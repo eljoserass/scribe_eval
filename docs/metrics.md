@@ -165,88 +165,89 @@ grounding = supported facts / extracted facts
 
 ## Fact coverage
 
-`fact_coverage` says which facts of a consultation survive in a note, and names the
-critical ones that went missing. `transcript_fact_coverage` asks the same of a
-transcript. Both need facts in the dataset, such as PriMock57's from OmissionBench
-(see [datasets](datasets.md#facts-from-omissionbench)), and a judge.
+`fact_coverage` names the facts of a consultation that a note leaves out or only half
+states. `transcript_fact_coverage` asks the same of a transcript. Both need facts in
+the dataset, such as PriMock57's from OmissionBench (see
+[datasets](datasets.md#facts-from-omissionbench)), and a judge.
 
 Why facts: the main failure of scribes is leaving things out, and judges asked "is
 anything missing?" score near chance on it, 0.50 to 0.63 in
 [OmissionBench](https://arxiv.org/abs/2608.31016). Listing the facts first and asking
 about each one recovers much of it.
 
-How it works:
-
-1. The judge reads the text and up to 40 facts (`facts_per_call`), numbered, without
-   their severity. It answers `present` or `absent` for each, keyed by number. The
-   server enforces the keys; a missing or extra one fails scoring.
-2. Facts called absent get a second look. It can rescue a fact only with a quote
-   found in the text: 8 characters or more, ignoring case and spacing. A rescue the
-   text doesn't support stays absent and is counted.
-3. Wrong claims a note must not make are in the facts but not checked yet.
+How it works: the judge reads the text, then up to 40 facts (`facts_per_call`),
+numbered and without their severity. It labels each one `full`, `partial` (something
+material lost or weakened, with a quote of what is there), or `absent`. The server
+enforces the labels; a missing or unknown one fails scoring. Wrong claims a note must
+not make are in the facts but not checked yet.
 
 ```text
-coverage = facts present / facts checked
+coverage = facts stated in full / facts checked
 ```
 
-For example, a PriMock57 note that drops "Record fluid tolerance explicitly as a
-positive", graded critical, gets `missing_critical: ["trap-13: Record fluid ..."]` in
-its row of `scores.jsonl`, and counts toward `missing_critical` in the results.
+A partly stated fact never counts as stated: a lost dose, a swapped drug, or a
+hardened hedge is what this metric exists to catch.
 
-- **Aggregates:** `mean` per sample; `pooled` over facts; `critical`, `supporting`,
-  `peripheral`, and `ungraded`, pooled coverage of each; `missing_critical`, the share
-  of samples with a critical fact that miss at least one. That last one is
-  OmissionBench's rule: flag a note when any fact graded critical is absent. Their
-  mean coverage barely moved between clean notes and notes with an omission.
-- **Details** per sample: counts by severity, `missing_ids`, `missing_critical` with
-  each fact's text, and what the second look rescued.
-- **Prompts.** For notes, OmissionBench's `pipeline_check_binary` and
-  `pipeline_refute`, verbatim from commit `bd64b4e` of
-  [their harness](https://github.com/composo-ai/omission-bench) (MIT, Composo Limited;
-  license in `metrics/assets/omissionbench/`). For transcripts, this project's
-  adaptation, with the transcript first in both prompts so the server reuses it.
-- **What differs from their pipeline:** facts come from the published sheet instead of
-  their extraction and audit stages; the check is binary, like their two-stage tier,
-  while the second look and the rule are their three-stage tier's; a partial rescue
-  counts as present; facts go in batches; any bad answer fails scoring.
-- **Severity is sparse.** Only graded facts can raise the flag. In PriMock57 that is
-  2.3 critical facts per consultation; an ungraded fact, however important, never
-  does.
-- **Languages.** Facts are English. A note in another language still scores, with
-  `checked: false` in the manifest: nobody has measured the judge across languages.
-- **Judge context.** The server must hold the longest prompt, about 5,500 tokens for
-  a PriMock57 transcript with 40 facts. Ollama defaults to 4,096 and cuts longer
-  prompts without an error; see [the judge](#link-and-correct).
+- **The output is the list.** Each row of `scores.jsonl` names every `absent_facts`
+  and `partial_facts` entry with its text, and each partial one with its quote, or a
+  note that the quote isn't in the text. `missing_graded_critical` lists the facts
+  graded critical that aren't stated in full. `not_stated_ungraded` counts the rest
+  that have no grade: 79% of PriMock57's facts have none, so an empty critical list
+  never means nothing important is missing.
+- **Aggregates:** `mean` per sample; `stated`, `partial`, and `absent`, pooled over
+  facts; `critical_stated` and the like per severity; `missing_graded_critical`, the
+  share of samples with a graded critical fact that leave one not stated.
+- **Coverage doesn't rank scribes.** Fact sheets are fine-grained, about 38 facts per
+  PriMock57 consultation, and a good note leaves many out on purpose. Low coverage
+  on a real note often means the list is finer than any note, not that the note is
+  bad. Read the named facts.
+- **Prompts** adapt OmissionBench's `pipeline_check_tri` from commit `bd64b4e` of
+  [their harness](https://github.com/composo-ai/omission-bench) (MIT, Composo
+  Limited; license in `metrics/assets/omissionbench/`). The instructions are theirs,
+  verbatim for notes; the answer adds the quotes. For transcripts the wording says
+  transcript, and the transcript comes first so a server can reuse it.
+- **What differs from their pipeline:** facts come from the published sheet instead
+  of their extraction and audit stages; there is no second look, since nothing can
+  check that a rescuing quote carries the fact's own content; any bad answer fails.
+- **Languages.** Facts are English. Text in another language still scores, with
+  `checked: false` in the manifest; Spanish was checked only as below.
+- **Judge context.** The longest PriMock57 prompt is a transcript with 40 facts,
+  about 6,000 tokens. Set `context_tokens`; see [the judge](#link-and-correct).
 - **Output length.** Set `max_tokens` in `[judge.options]`, so a call that never stops
   ends as a failed answer.
 
 ### Checked
 
-On public data, with `claude-haiku-5-5` as the judge through `claude -p` (effort low,
-sampling not fixable), behind a loopback adapter speaking the OpenAI protocol. A token
-budget stopped each check short of its plan; samples were drawn before any judging.
+On public data, through `claude -p` (effort low, sampling not fixable) behind a
+loopback adapter speaking the OpenAI protocol. Items and success rules were fixed
+before judging; a token budget limited how many ran.
 
-| Check | Result |
-| --- | --- |
-| OmissionBench's PriMock57 complete omissions, 19 pairs from 15 consultations: removed fact named missing | 15/19; graded critical, 10/14 |
-| Same notes flagged for a missing critical fact | 9/19; critical removals, 9/14. Their pipeline's released verdicts on the same pairs: 6/19 and 6/14 |
-| Clean twins flagged | 0/15. Their pipeline: 1/15 |
-| Clean twins, facts called absent | 21 of 550; none of the 191 their site map places in the note |
-| Errored notes, other facts newly absent | 15 over 19 notes |
-| One sentence deleted from a clean note, 6 cases labelled by hand first | The expected facts went missing in all 6; in 1, another fact also came back |
-| Reference transcripts, 2 of 53 | 62 of 63 facts found. The miss, "no medication was prescribed", is an absence no turn states |
-| 40 facts per call against 1, on 20 verdicts | 2 differ; two runs of the grouped call differ on none |
-| Cost per text | Note: 2.4 calls, 14 s, about 11,000 Claude tokens. Transcript: 2 calls, 10 s, about 18,000 |
+| Check | `claude-haiku-5-5` | `claude-opus-5-5` |
+| --- | --- | --- |
+| 15 changes planted in 2 Spanish transcripts of PriMock57 consultations: named partial or absent, and stated in the clean transcript | 9/15 | 13/15 |
+| Facts named partial or absent on the 2 clean transcripts | 14/75 (19%) | 2/75 (3%) |
+| Agreement between the two, all 150 verdicts | 124/150 | |
+| OmissionBench's PriMock57 complete omissions, 7 pairs from the first 4 consultations by ID: removed fact named partial or absent | 7/7 | 7/7 |
+| Same errored notes with a graded critical fact not stated | 3/7 | 3/7 |
+| Their clean twins with a graded critical fact not stated | 1/4 | 0/4 |
+| Facts named partial or absent on those clean twins | 20/175 (11%) | 14/175 (8%) |
+| Agreement between the two on those 11 notes | 453/476 | |
 
-It finds more than the paper's 24.6% at 2.7% false alarms because the removed fact is
-always on the list: the sheet is the answer key the omissions were built from, while
-their pipeline extracts its own facts. Their released records reproduce their 27.8%
-on the 162 omission pairs outside the set the rule was formulated on (45/162).
+The rule fixed beforehand, at least 12 of 15 changes and at most 10% of clean facts,
+is met by Opus and not by Haiku. Opus missed "non-smoker" becoming "ex-smoker" and
+the A&E instruction becoming an urgent appointment; Haiku missed those and four more.
 
-Not checked: other judges beyond 3 notes (`claude-sonnet-5-5` agreed with Haiku on 101
-of 105 verdicts there, but missed both removed facts), other languages, other datasets,
-and agreement with clinicians.
+Version 1, with a binary check and a second look, ran 19 of 40 sampled OmissionBench
+pairs, in consultation ID order until the budget ran out, with Haiku. It flagged 9
+errored notes, against 6 for their pipeline's released verdicts on the same pairs:
+5 against 2 discordant pairs, exact McNemar p = 0.45, with different judges, so no
+difference is shown. On real PriMock57 notes it gave 71% coverage to 4 clinician
+notes and 70% to 4 notes from a small local model.
 
+Not checked: other judges, other languages, other datasets, agreement with
+clinicians, how much answers vary between runs, and whether 40 facts per call
+changes three-way answers. For the binary check of version 1, asking about one fact
+per call changed 2 of 20 answers, and repeating the grouped call changed none.
 
 ## Model metrics
 

@@ -26,9 +26,9 @@ break interfaces.
   severity when graded, and wrong claims a note must not make.
 - PriMock57 gets OmissionBench's audited facts for 53 of 57 consultations, downloaded
   by `prepare` at a pinned revision (CC BY 4.0).
-- `fact_coverage` and `transcript_fact_coverage`: a judge checks each fact against
-  the text, with a quoted second look, and names missing critical facts. Note prompts
-  are OmissionBench's (MIT).
+- `fact_coverage` and `transcript_fact_coverage`: a judge labels each fact stated,
+  partial, or absent, and every fact not stated is named, with a quote for partial
+  ones. Prompts adapt OmissionBench's three-way check (MIT).
 
 ### Fixed
 
