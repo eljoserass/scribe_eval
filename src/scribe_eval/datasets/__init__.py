@@ -2,11 +2,12 @@
 
 from collections.abc import Callable
 
-from . import primock57, teme
+from . import aci_bench, primock57, teme
 
 Converter = Callable[..., None]
 
 CONVERTERS: dict[str, Converter] = {
+    "aci_bench": aci_bench.prepare,
     "primock57": primock57.prepare,
     "smoke": teme.prepare_smoke,
     "teme": teme.prepare,

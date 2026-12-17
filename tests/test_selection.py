@@ -60,3 +60,34 @@ class ConfigTests(unittest.TestCase):
         """
         with self.assertRaisesRegex(ValueError, "only one"):
             self.load(text)
+
+
+class WhereConfigTests(unittest.TestCase):
+    def load(self, where: str):
+        """Parse an experiment whose dataset has a `where` line."""
+        text = f"""
+name = "e"
+[pipeline]
+type = "x"
+[[datasets]]
+name = "d"
+split = "test1"
+input = "transcript"
+metrics = []
+where = {where}
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "e.toml"
+            path.write_text(text, encoding="utf-8")
+            return load_experiment(path)
+
+    def test_a_table_of_values_is_read(self):
+        experiment = self.load('{ speaker_tags = "ok", subset = "aci" }')
+        where = experiment.datasets[0].where
+        self.assertEqual(where, {"speaker_tags": "ok", "subset": "aci"})
+
+    def test_lists_and_empty_tables_are_refused(self):
+        for where in ('{ subset = ["aci"] }', "{}", '"ok"'):
+            with self.subTest(where=where):
+                with self.assertRaisesRegex(ValueError, "where"):
+                    self.load(where)

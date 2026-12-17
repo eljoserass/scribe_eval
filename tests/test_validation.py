@@ -59,8 +59,13 @@ class ValidationTests(unittest.TestCase):
             root, name="text_only", version="1", language="en", license="t", source="t"
         )
         entry = DatasetEntry("text_only", "all", "audio", ())
-        with self.assertRaisesRegex(ValueError, "no 'audio' input"):
+        with self.assertRaisesRegex(ValueError, "no 'audio' input; it provides note"):
             plan_dataset(entry, PreparedDataset(root), FakePipeline())
+
+    def test_unknown_split_lists_the_available_ones(self):
+        entry = DatasetEntry("tiny", "test1", "audio", ())
+        with self.assertRaisesRegex(ValueError, "no split 'test1'; it has all"):
+            plan_dataset(entry, self.dataset, FakePipeline())
 
     def test_judged_metrics_need_a_judge(self):
         for metrics in (("link_correct",), ("grounding",)):
@@ -83,3 +88,69 @@ class ValidationTests(unittest.TestCase):
     def test_unprepared_dataset_explains_what_to_do(self):
         with self.assertRaisesRegex(ValueError, "scribe-eval prepare"):
             PreparedDataset(self.root.parent / "missing")
+
+
+class WhereTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name) / "tagged"
+        tags = {"a": "ok", "b": "suspect", "c": "ok", "d": "doubtful", "e": "ok"}
+        tags["f"] = "suspect"
+        for sample_id, tag in tags.items():
+            write_sample(
+                root,
+                sample_id,
+                [Transcript.from_text("x"), Note("y")],
+                {"speaker_tags": tag},
+            )
+        splits = {"train": ["a", "b", "c", "d"], "test": ["e", "f"]}
+        write_dataset(
+            root,
+            name="tagged",
+            version="1",
+            language="en",
+            license="t",
+            source="t",
+            splits=splits,
+        )
+        self.dataset = PreparedDataset(root)
+
+    def plan(self, split: str = "train", **selection):
+        """Select samples of a split that have good speaker tags."""
+        selection.setdefault("where", {"speaker_tags": "ok"})
+        entry = DatasetEntry("tagged", split, "transcript", (), **selection)
+        return plan_dataset(entry, self.dataset, FakePipeline())
+
+    def test_where_filters_inside_the_split(self):
+        self.assertEqual(self.plan("train").sample_ids, ("a", "c"))
+        self.assertEqual(self.plan("test").sample_ids, ("e",))
+
+    def test_limit_applies_after_where(self):
+        self.assertIn(self.plan(limit=1).sample_ids, (("a",), ("c",)))
+        self.assertEqual(self.plan(limit=3).sample_ids, ("a", "c"))
+
+    def test_ids_must_pass_where(self):
+        self.assertEqual(self.plan(ids=("c",)).sample_ids, ("c",))
+        with self.assertRaisesRegex(ValueError, "not in split 'train' with where"):
+            self.plan(ids=("b",))
+
+    def test_unknown_field_lists_the_fields(self):
+        with self.assertRaisesRegex(
+            ValueError, "has metadata 'tags'; it has speaker_tags"
+        ):
+            self.plan(where={"tags": "ok"})
+
+    def test_no_match_lists_the_values(self):
+        expected = (
+            'speaker_tags values: "doubtful" \\(1\\), "ok" \\(2\\), "suspect" \\(1\\)'
+        )
+        with self.assertRaisesRegex(ValueError, expected):
+            self.plan(where={"speaker_tags": "clean"})
+
+    def test_frozen_ids_skip_the_filter(self):
+        entry = DatasetEntry(
+            "tagged", "train", "transcript", (), where={"speaker_tags": "ok"}
+        )
+        plan = plan_dataset(entry, self.dataset, FakePipeline(), sample_ids=["b"])
+        self.assertEqual(plan.sample_ids, ("b",))
