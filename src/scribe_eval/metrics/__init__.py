@@ -39,6 +39,9 @@ _ALL: tuple[Metric, ...] = (
     Rouge("rouge_1", "rouge1", "note", "note_reference"),
     Rouge("rouge_2", "rouge2", "note", "note_reference"),
     Rouge("rouge_l", "rougeL", "note", "note_reference"),
+    # Only to compare with ACI-BENCH's paper, whose ROUGE-L is this. Not in a default
+    # group: matching line by line, it rewards notes with the reference's line breaks.
+    Rouge("rouge_lsum", "rougeLsum", "note", "published_comparison"),
     Bleu("bleu", "note", "note_reference"),
     Meteor(),
     Levenshtein(),
