@@ -13,6 +13,7 @@ with the default, to record which `aci` visits have errors it fixes.
 
 import csv
 import difflib
+import json
 import re
 import urllib.request
 from collections.abc import Sequence
@@ -39,6 +40,10 @@ SPLIT_FILES = {
 }
 # How each subset's challenge transcript was made, per the paper's Methods.
 TRANSCRIPTION = {"virtassist": "human", "virtscribe": "human", "aci": "asr"}
+
+# How many of three language models flagged swapped speaker tags, by visit; see
+# docs/datasets.md. Only IDs and counts are kept from that review.
+_SPEAKER_REVIEW = Path(__file__).parent / "assets" / "aci_bench_speaker_review.json"
 
 # A turn starts with a speaker tag, such as `[doctor]` or `[patient_guest]`. A
 # transcriber's note like `[ inaudible 00:09:25 ]` has spaces, so it isn't one.
@@ -196,6 +201,25 @@ def asr_corrections(asr: str, corrected: str) -> list[dict[str, str]]:
     return edits
 
 
+def read_speaker_review(path: Path = _SPEAKER_REVIEW) -> dict[str, int]:
+    """Read how many models flagged each visit's speaker tags; absent means none."""
+    review = json.loads(path.read_text(encoding="utf-8"))
+    return review["models_flagging"]
+
+
+def speaker_tags(models_flagging: int) -> str:
+    """Label a visit's speaker tags by how many of the three models flagged them.
+
+    Returns:
+        `ok` for none, `doubtful` for one, and `suspect` for two or three.
+    """
+    if models_flagging == 0:
+        return "ok"
+    if models_flagging == 1:
+        return "doubtful"
+    return "suspect"
+
+
 def _select(
     encounters: list[Encounter], ids: Sequence[str] | None, limit: int | None
 ) -> list[Encounter]:
@@ -215,7 +239,13 @@ def _select(
     return selected
 
 
-def _convert(encounter: Encounter, output: Path, corrected: dict[str, str]) -> None:
+def _convert(
+    encounter: Encounter,
+    output: Path,
+    *,
+    corrected: dict[str, str],
+    flags: dict[str, int],
+) -> None:
     """Write one encounter in the common format.
 
     Args:
@@ -223,6 +253,7 @@ def _convert(encounter: Encounter, output: Path, corrected: dict[str, str]) -> N
         output: Prepared dataset directory.
         corrected: Corrected ASR dialogues by source ID. An `aci` visit's metadata
             lists the edits between its transcript and this version.
+        flags: How many models flagged swapped speaker tags, by encounter ID.
 
     Raises:
         ValueError: If an `aci` visit has no corrected version.
@@ -230,6 +261,7 @@ def _convert(encounter: Encounter, output: Path, corrected: dict[str, str]) -> N
     metadata: dict[str, object] = {
         "subset": encounter.subset,
         "transcription": TRANSCRIPTION[encounter.subset],
+        "speaker_tags": speaker_tags(flags.get(encounter.id, 0)),
         "source_id": encounter.source_id,
         "chief_complaint": encounter.chief_complaint,
         "secondary_complaints": list(encounter.secondary_complaints),
@@ -257,7 +289,8 @@ def prepare(
     """Convert ACI-BENCH with its official splits, downloading what is missing.
 
     Each encounter becomes a sample named after its MEDIQA ID, such as `D2N001`,
-    with a diarized transcript, a reference note, and its subset in metadata. `aci`
+    with a diarized transcript, a reference note, and its subset in metadata, with
+    `speaker_tags` saying whether language models found its tags swapped. `aci`
     samples also list `asr_corrections`, the edits the corrected ASR makes.
 
     Args:
@@ -278,8 +311,9 @@ def prepare(
         encounter for split in SPLIT_FILES for encounter in read_split(source, split)
     ]
     corrected = read_corrected_asr(source)
+    flags = read_speaker_review()
     for encounter in _select(encounters, ids, limit):
-        _convert(encounter, output, corrected)
+        _convert(encounter, output, corrected=corrected, flags=flags)
 
     splits = {split: [] for split in SPLIT_FILES}
     for encounter in encounters:

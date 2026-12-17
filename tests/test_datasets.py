@@ -41,6 +41,22 @@ def write_wav(path: Path, samples: list[int]) -> None:
         audio.writeframes(np.array(samples, dtype="<i2").tobytes())
 
 
+class AciBenchSpeakerReviewTests(unittest.TestCase):
+    def test_labels_follow_how_many_models_flagged(self):
+        labels = [aci_bench.speaker_tags(count) for count in range(4)]
+        self.assertEqual(labels, ["ok", "doubtful", "suspect", "suspect"])
+
+    def test_review_labels_167_ok_12_doubtful_and_28_suspect(self):
+        flags = aci_bench.read_speaker_review()
+        visits = [f"D2N{number:03d}" for number in range(1, 208)]
+        self.assertLessEqual(set(flags), set(visits))
+        labels = [aci_bench.speaker_tags(flags.get(visit, 0)) for visit in visits]
+        counts = {label: labels.count(label) for label in set(labels)}
+        self.assertEqual(counts, {"ok": 167, "doubtful": 12, "suspect": 28})
+        self.assertEqual(flags["D2N034"], 3)
+        self.assertEqual(flags["D2N172"], 3)
+
+
 class PreparedSplitTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -391,6 +407,18 @@ class AciBenchTests(unittest.TestCase):
         )
         self.assertEqual(dataset.sample("D2N004").metadata["asr_corrections"], [])
         self.assertNotIn("asr_corrections", dataset.sample("D2N001").metadata)
+
+    def test_every_visit_has_a_speaker_tag_label(self):
+        dataset = self.prepare()
+        labels = {
+            sample_id: dataset.sample(sample_id).metadata["speaker_tags"]
+            for ids in dataset.splits.values()
+            for sample_id in ids
+        }
+        # The review flags D2N004 with one model; the others aren't flagged.
+        expected = {"D2N001": "ok", "D2N002": "ok", "D2N003": "ok"}
+        expected |= {"D2N004": "doubtful", "D2N005": "ok"}
+        self.assertEqual(labels, expected)
 
     def test_downloads_every_file_from_the_pinned_commit(self):
         checkout = self.root / "checkout"

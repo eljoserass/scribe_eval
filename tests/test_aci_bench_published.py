@@ -174,6 +174,22 @@ class AciBenchPublishedTests(unittest.TestCase):
         self.assertEqual(corrected["D2N159"], [{"asr": "mouth", "corrected": ""}])
         self.assertEqual(len(corrected["D2N081"]), 6)
 
+    def test_speaker_tag_labels_by_split(self):
+        expected = {
+            "train": {"ok": 53, "doubtful": 5, "suspect": 9},
+            "valid": {"ok": 16, "doubtful": 0, "suspect": 4},
+            "test1": {"ok": 31, "doubtful": 1, "suspect": 8},
+            "test2": {"ok": 35, "doubtful": 2, "suspect": 3},
+            "test3": {"ok": 32, "doubtful": 4, "suspect": 4},
+        }
+        for split, counts in expected.items():
+            labels = [
+                self.dataset.sample(sample_id).metadata["speaker_tags"]
+                for sample_id in self.dataset.splits[split]
+            ]
+            with self.subTest(split=split):
+                self.assertEqual({k: labels.count(k) for k in counts}, counts)
+
     def test_rouge_l_matches_the_authors_own_rouge_l(self):
         stem = "LED_clinicalnlp_taskC_test2_division_combined"
         results = json.loads((self.checkout / "results" / f"{stem}.json").read_text())
