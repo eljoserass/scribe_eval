@@ -10,7 +10,9 @@ Which items become facts:
 
 - Every `must_contain` item, core and contextual, as `mc-<index>`.
 - Every omission trap the benchmark uses for pairs, as `trap-<index>`. Its text is
-  the trap's correct handling, which says what the note records.
+  the trap, then its correct handling, as the benchmark writes them in its own
+  severity file: the handling alone often names nothing, as in "Record both
+  safety-net triggers explicitly".
 - Every `must_not_contain` item, as `not-<index>`, with `must_say = False`.
 
 Severity comes from the benchmark: the two-grader rubric consensus in
@@ -119,15 +121,15 @@ def facts_from_sheet(
         grade = grades.get(f"{consultation}|trap|{index}")
         source_of_grade = "rubric consensus" if grade else "trap importance"
         attributes = {
-            "trap": trap["trap"],
             "importance": trap["importance"],
             "severity_source": source_of_grade,
         }
         severity = grade or trap["importance"]
+        text = f"{trap['trap']} (correct handling: {trap['correct_handling']})"
         facts.append(
             Fact(
                 f"trap-{index}",
-                trap["correct_handling"],
+                text,
                 severity,
                 True,
                 None,

@@ -102,8 +102,12 @@ two files at revision `d49793e`, checks their SHA-256, and keeps them in
   core view only adds a core or contextual label to each required fact, so it is
   the one read. Contextual facts are kept and labelled in `attributes.scope`.
 - **What becomes a fact.** Every required fact (`mc-<n>`); every omission trap the
-  benchmark builds pairs from (`trap-<n>`), whose text is what a correct note records;
-  and every wrong claim (`not-<n>`, `must_say: false`).
+  benchmark builds pairs from (`trap-<n>`); and every wrong claim (`not-<n>`,
+  `must_say: false`). A trap's text is the trap followed by its correct handling, as
+  the benchmark's severity file writes it. The handling alone often names nothing,
+  like "Record both safety-net triggers explicitly"; joined, all 123 PriMock57 traps
+  name something to check. The 40 with generic handling were read to confirm it, so
+  none is left out.
 - **Severity is sparse.** The benchmark grades its traps, and a subset of required
   facts with a two-grader rubric. Of 2,008 facts a note should state, 124 are
   critical, 255 supporting, 41 peripheral, and 1,588 ungraded. That is 2.3 critical

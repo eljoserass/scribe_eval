@@ -219,8 +219,8 @@ class OmissionBenchTests(unittest.TestCase):
             {
                 "mc-0": ("F0", None, True),
                 "mc-1": ("F1", "critical", True),
-                "trap-0": ("Record H0.", "critical", True),
-                "trap-3": ("Record H3.", "supporting", True),
+                "trap-0": ("T0 (correct handling: Record H0.)", "critical", True),
+                "trap-3": ("T3 (correct handling: Record H3.)", "supporting", True),
                 "not-0": ("N0", None, False),
             },
         )
