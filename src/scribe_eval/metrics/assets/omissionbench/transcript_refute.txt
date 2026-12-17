@@ -1,12 +1,12 @@
-You are a skeptical reviewer. Another reviewer has read the transcript below and claimed that
-each of the facts listed after it is MISSING from the transcript. Your job is to test those
+TRANSCRIPT UNDER REVIEW:
+{note}
+
+You are a skeptical reviewer. Another reviewer has read the transcript above and claimed that
+each of the facts listed below is MISSING from the transcript. Your job is to test those
 claims, one at a time. Such claims are often wrong: the transcript frequently says the same
 thing in different words, across a question and its answer, with an abbreviation, as a denial
 rather than a stated absence, or in a part of the conversation the first reviewer was not
 looking at.
-
-TRANSCRIPT:
-{note}
 
 CLAIMED-MISSING FACTS:
 {facts_block}

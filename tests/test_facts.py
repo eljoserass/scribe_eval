@@ -240,6 +240,7 @@ class OmissionBenchTests(unittest.TestCase):
         self.assertEqual(
             facts["trap-3"].attributes["severity_source"], "rubric consensus"
         )
+        self.assertEqual(facts["trap-3"].attributes["importance"], "critical")
         self.assertNotIn("severity_source", facts["mc-0"].attributes)
         self.assertEqual(facts["mc-0"].evidence, "e0")
 
@@ -328,16 +329,20 @@ class FactCoverageTests(unittest.TestCase):
         metric = METRICS["fact_coverage"].with_judge(ScriptedJudge(set()))
         self.assertIsNone(metric.score(prediction(note=Note("n")), sample(None)))
 
-    def test_transcripts_use_their_own_prompt_and_keep_speakers(self):
-        judge = ScriptedJudge(set())
+    def test_transcripts_keep_speakers_and_come_first_in_every_prompt(self):
+        judge = ScriptedJudge({"Non-smoker."})
         diarized = DiarizedTranscript(
             (Segment("Any allergies?", "doctor"), Segment("Penicillin.", "patient"))
         )
         metric = METRICS["transcript_fact_coverage"].with_judge(judge)
         result = metric.score(prediction(diarized_transcript=diarized), sample())
-        self.assertEqual(result.value, 1.0)
-        self.assertTrue(judge.prompts[0].startswith("TRANSCRIPT UNDER REVIEW:"))
-        self.assertIn("patient: Penicillin.", judge.prompts[0])
+        self.assertEqual(result.value, 0.75)
+        prefix = (
+            "TRANSCRIPT UNDER REVIEW:\ndoctor: Any allergies?\npatient: Penicillin."
+        )
+        self.assertEqual(len(judge.prompts), 2)
+        for prompt in judge.prompts:
+            self.assertTrue(prompt.startswith(prefix))
 
     def test_text_that_looks_like_a_template_field_stays_text(self):
         judge = ScriptedJudge(set())

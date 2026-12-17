@@ -15,7 +15,8 @@ Which items become facts:
 
 Severity comes from the benchmark: the two-grader rubric consensus in
 `pairs/factorial_severity.json` where it graded the item, then a trap's own grade.
-Required facts it never graded stay ungraded.
+The two disagree on some traps; both are kept. Required facts it never graded stay
+ungraded.
 
 Reference:
     "LLM Judges Verify Presence, Not Absence: Omission Blindness in AI Clinical Notes
@@ -117,7 +118,11 @@ def facts_from_sheet(
             continue
         grade = grades.get(f"{consultation}|trap|{index}")
         source_of_grade = "rubric consensus" if grade else "trap importance"
-        attributes = {"trap": trap["trap"], "severity_source": source_of_grade}
+        attributes = {
+            "trap": trap["trap"],
+            "importance": trap["importance"],
+            "severity_source": source_of_grade,
+        }
         severity = grade or trap["importance"]
         facts.append(
             Fact(
