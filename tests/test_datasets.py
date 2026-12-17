@@ -266,14 +266,22 @@ class AciBenchDialogueTests(unittest.TestCase):
         self.assertTrue(all(segment.text for segment in self.segments))
 
 
+# Split, file prefix in the repository, and subset of the one fake encounter.
+ACI_FILES = [
+    ("train", "train", "virtassist"),
+    ("valid", "valid", "virtscribe"),
+    ("test1", "clinicalnlp_taskB_test1", "aci"),
+    ("test2", "clinicalnlp_taskC_test2", "aci"),
+    ("test3", "clef_taskC_test3", "aci"),
+]
+
+
 def write_aci_checkout(root: Path) -> None:
     """Write the challenge files of a fake checkout: one encounter per split."""
     directory = root / "data" / "challenge_data"
     directory.mkdir(parents=True)
-    subsets = ["virtassist", "virtscribe", "aci", "aci", "aci"]
-    for number, (split, prefix) in enumerate(aci_bench.SPLIT_FILES.items(), 1):
+    for number, (split, prefix, subset) in enumerate(ACI_FILES, 1):
         encounter = f"D2N{number:03d}"
-        subset = subsets[number - 1]
         data = directory / f"{prefix}.csv"
         with data.open("w", encoding="utf-8", newline="") as stream:
             writer = csv.writer(stream)
