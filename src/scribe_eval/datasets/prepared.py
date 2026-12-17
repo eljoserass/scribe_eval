@@ -164,6 +164,10 @@ class PreparedDataset:
         """Sample IDs by split."""
         return self._description["splits"]
 
+    def metadata(self, sample_id: str) -> dict[str, object]:
+        """Read one sample's metadata without loading its artifacts."""
+        return read_json(sample_directory(self.root, sample_id) / "metadata.json")
+
     def sample(self, sample_id: str) -> Sample:
         """Load one sample's references.
 

@@ -7,7 +7,7 @@ from .config import DatasetEntry
 from .datasets.prepared import PreparedDataset
 from .metrics import needs_judge, resolve_metrics
 from .pipelines import Pipeline
-from .selection import select_ids
+from .selection import filter_by_metadata, select_ids
 from .types import Metric, satisfies
 
 
@@ -37,7 +37,8 @@ def plan_dataset(
         entry: The experiment's dataset settings.
         dataset: Prepared data on disk.
         pipeline: Pipeline under evaluation.
-        sample_ids: Frozen IDs when resuming; selected from `entry` otherwise.
+        sample_ids: Frozen IDs when resuming; selected from `entry` otherwise:
+            the split, then its `where` filter, then `ids`, `limit`, or `fraction`.
         metrics: Metrics configured for the experiment; registry defaults otherwise.
 
     Returns:
@@ -47,8 +48,9 @@ def plan_dataset(
     Raises:
         ValueError: If the dataset lacks the input or a reference a metric needs,
             the pipeline doesn't accept the input, a metric needs a missing judge,
-            a model metric's extra isn't installed, or a metric doesn't support the
-            dataset's language.
+            a model metric's extra isn't installed, a metric doesn't support the
+            dataset's language, or `where` names a field no sample has or matches
+            no sample.
     """
     if entry.split not in dataset.splits:
         raise ValueError(
@@ -87,7 +89,7 @@ def plan_dataset(
             planned.append(metric)
 
     if sample_ids is None:
-        sample_ids = select_ids(entry, dataset.splits[entry.split])
+        sample_ids = _select(entry, dataset)
     # Effective model settings, for the manifest; also checks the extra is there.
     metric_settings = {
         metric.name: metric.describe(dataset.language)
@@ -102,3 +104,18 @@ def plan_dataset(
         not_applicable,
         metric_settings,
     )
+
+
+def _select(entry: DatasetEntry, dataset: PreparedDataset) -> tuple[str, ...]:
+    """Choose sample IDs: the split, then `where`, then `ids`, `limit`, or `fraction`.
+
+    Raises:
+        ValueError: If `where` names a field no sample has or matches nothing, or
+            the selection is otherwise invalid.
+    """
+    available = dataset.splits[entry.split]
+    if entry.where:
+        metadata = {sample_id: dataset.metadata(sample_id) for sample_id in available}
+        label = f"split {entry.split!r} of {dataset.name!r}"
+        available = filter_by_metadata(available, metadata, entry.where, label=label)
+    return select_ids(entry, available)

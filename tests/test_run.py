@@ -120,6 +120,34 @@ class RunTests(unittest.TestCase):
             ["attempt-1", "attempt-2"],
         )
 
+    def test_where_is_recorded_and_resume_keeps_its_samples(self):
+        tags = {"a": "ok", "b": "suspect", "c": "ok"}
+        for sample_id, tag in tags.items():
+            self.tag(sample_id, tag)
+        text = EXPERIMENT.replace(
+            'split = "all"\n', 'split = "all"\nwhere = { speaker_tags = "ok" }\n'
+        )
+        self.experiment.write_text(text, encoding="utf-8")
+        with self.assertRaises(KeyboardInterrupt):
+            self.run_it(FakePipeline(interrupt_after=1))
+        manifest = self.json("manifest.json")["datasets"]["tiny"]
+        self.assertEqual(manifest["where"], {"speaker_tags": "ok"})
+        self.assertEqual(manifest["sample_ids"], ["a", "c"])
+
+        # Resume uses the frozen IDs, even if the metadata changed since.
+        self.tag("c", "suspect")
+        results = self.resume(FakePipeline())
+        self.assertEqual(results["datasets"]["tiny"]["n_run"], 2)
+        self.assertEqual(
+            sorted(row["sample_id"] for row in self.rows("predictions")), ["a", "c"]
+        )
+
+    def tag(self, sample_id: str, value: str) -> None:
+        """Give a tiny sample a `speaker_tags` value in its metadata."""
+        path = self.data / "tiny" / "samples" / sample_id / "metadata.json"
+        metadata = json.loads(path.read_text("utf-8"))
+        path.write_text(json.dumps({**metadata, "speaker_tags": value}), "utf-8")
+
     def test_errors_are_retried_only_on_request(self):
         self.run_it(FakePipeline(fail_notes_for={"b"}))
         pipeline = FakePipeline()
