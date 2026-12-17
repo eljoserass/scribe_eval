@@ -20,6 +20,7 @@ metric or a whole group. Nothing here measures clinical safety yet.
 | `note_reference` | `bleu` | `note` | `note` | Corpus, mean |
 | `note_reference` | `meteor` | `note` | `note` | Mean |
 | `note_reference` | `levenshtein` | `note` | `note` | Mean, per character |
+| `published_comparison` | `rouge_lsum` | `note` | `note` | Mean |
 | `note_semantic` | `bertscore` | `note` | `note` | Mean, with precision and recall |
 | `note_semantic` | `bleurt` | `note` | `note` | Mean |
 | `note_semantic` | `negbleurt` | `note` | `note` | Mean |
@@ -37,6 +38,11 @@ metric or a whole group. Nothing here measures clinical safety yet.
 
 Reproducibility comes first: metrics use the standard library for each measure.
 Every metric fails somewhere, so read several together.
+
+`rouge_lsum` runs only when an experiment names it. It is there to compare with
+ACI-BENCH's paper, whose ROUGE-L is this measure, and it rewards line breaks that
+follow the reference's layout: the paper's GPT-4 notes score 45.97 as published and
+42.56 with line breaks removed. See [ACI-BENCH](datasets.md#aci-bench).
 
 ## Coverage of the ADS framework
 

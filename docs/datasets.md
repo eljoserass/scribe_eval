@@ -114,20 +114,21 @@ k = 0.4, and terms taken from the dataset.
 
 The common benchmark for turning a visit into a note, and the only scribe task in
 MedHELM. 207 role-played visits, each with a transcript and a full note in sections
-such as `CHIEF COMPLAINT` and `ASSESSMENT AND PLAN`. No audio. Yim et
-al., [Scientific Data 2023](https://doi.org/10.1038/s41597-023-02487-3). CC BY 4.0,
-stated in the repository's README; GitHub detects no license file.
+such as `CHIEF COMPLAINT` and `ASSESSMENT AND PLAN`. No audio. Yim et al.,
+[Scientific Data 2023](https://doi.org/10.1038/s41597-023-02487-3). CC BY 4.0, stated
+in the repository's README; GitHub detects no license file.
 
-`scribe-eval prepare aci_bench` downloads the ten challenge CSVs, about 2 MB, from
-commit `e75b383`, the one MedHELM pins. Samples are named after their MEDIQA encounter
-IDs, `D2N001` to `D2N207`, as in the published predictions. An experiment names a
-split and a text input; asking for `audio` fails validation before any model loads.
+`scribe-eval prepare aci_bench` downloads 15 CSVs, about 3 MB, from commit `e75b383`,
+the one MedHELM pins. Samples are named after their MEDIQA encounter IDs, `D2N001` to
+`D2N207`, as in the published predictions. An experiment names a split and a text
+input; asking for `audio` fails validation before any model loads. Scribnic's
+`whisper_bonsai` workflow takes `transcript` but not `diarized_transcript`.
 
 ```toml
 [[datasets]]
 name = "aci_bench"
 split = "test1"
-input = "diarized_transcript"
+input = "transcript"
 metrics = ["note_reference"]
 ```
 
@@ -152,29 +153,45 @@ Each sample's `metadata.json` has its `subset`, so results can be grouped:
 **Speakers.** A line such as `[doctor] hi , martha .` becomes a turn by `doctor`. The
 tags are `doctor`, `patient`, and `patient_guest`. 13 lines in 9 visits have no tag;
 most continue the doctor's turn but not all, so they stay unattributed. Three bare
-tags with no words and 14 blank lines are dropped. The README warns that some tags
-are swapped on purpose, as ASR makes them; that wasn't measured here.
+tags with no words and 14 blank lines are dropped.
+
+**Swapped speakers in `aci`.** The README at the pinned commit says nothing about
+tags. The current one, from January 2026, says some subsets have swapped tags that
+come from ASR and were "intentionally left uncorrected". It links an LLM review,
+[mkieffer1107/aci-bench_upload](https://github.com/mkieffer1107/aci-bench_upload/tree/main/corrections)
+at commit `804df6c`, where GPT-5 mini, Grok 4.1 Fast, and Gemini 3 Flash read every
+transcript. At least two of them flag 27 of the 112 `aci` visits. That is an LLM
+estimate, checked by hand only on `D2N034` and `D2N114`, which are swapped: the
+"patient" reads the appointment notes and the "doctor" describes the symptoms. The
+doctor's share of the words is 63% in those 27 visits and 74% in the 78 that no model
+flags. The `grounding` metric shows these tags to its judge.
 
 **Which transcript.** The default is the one in the challenge files, because
-MEDIQA-Chat, the paper's tables, and MedHELM all use it. The repository also has
-corrected ASR for `aci`. It differs in 17 of the 112 `aci` visits, by one to five
-short edits, and some change a fact the note states: in `D2N036` the transcript says "my
-right wrist" and the note "left wrist"; in `D2N150` "meloxicam fifty milligrams" and
-"15 mg"; in `D2N157` an A1c of "sixty" and 16. A scribe that copies these faithfully
-loses points against the note. The others are `D2N037`, `D2N049`, `D2N050`, `D2N060`,
-`D2N061`, `D2N081`, `D2N116`, `D2N149`, `D2N156`, `D2N159`, `D2N187`, `D2N198`,
-`D2N205`, and `D2N206`. Corrected versions aren't converted.
+MEDIQA-Chat, the paper's tables, and MedHELM all use it. For `aci` that is
+uncorrected ASR. In `valid` and the tests, all 77 `aci` visits equal the repository's
+`_asr` files; `train` has no such file, so its ASR is inferred from the paper and from
+the same pattern. The repository also has human-corrected ASR. It differs in 17 of the
+112 `aci` visits, by one to six edits, and some change a fact the note states: in
+`D2N036` the transcript says "my right wrist" and the note "left wrist"; in `D2N150`
+"meloxicam fifty milligrams" and "15 mg"; in `D2N157` an A1c of "sixty" and 16. A
+scribe that copies these faithfully loses points against the note. Each `aci` sample
+lists the edits in `asr_corrections`, as in `[{"asr": "right", "corrected": "left"}]`,
+empty for the other 95. The corrected transcripts themselves aren't converted.
 
-**Matching the paper's ROUGE.** Scored with `rouge_1` and `rouge_2`, the 61 published
-prediction files that match a row of the paper's Tables 6, 16, and 21 reproduce its
-ROUGE-1 and ROUGE-2 to within 0.005 points. Two rows of Table 6 have no file. These are full-note scores: each generated
-note against the whole reference note, averaged per visit. Rows marked "Division"
-generate each section separately and join them, but are still scored on the full note.
-The paper's ROUGE-L is `rougeLsum`, which compares notes line by line. `rouge_l` here
-is `rougeL`, over each note as one sequence, and comes out 6.9 to 19.5 points lower
-on those files, so don't compare it with the paper. It equals the authors' own
-`rougeL` on the one file whose entry in their `results/` folder still matches the
-paper. To repeat the check on a clone of the repository:
+**Matching the paper's ROUGE.** The 61 published prediction files that match a row
+of the paper's Tables 6, 16, and 21 reproduce its ROUGE-1, ROUGE-2, and ROUGE-L to
+within 0.005 points, with `rouge_1`, `rouge_2`, and `rouge_lsum`. Two rows of Table 6
+have no file. These are full-note scores: each generated note against the whole
+reference note, averaged per visit. Rows marked "Division" generate each section
+separately and join them, but are still scored on the full note.
+
+The paper's ROUGE-L is rouge-score's `rougeLsum`: the authors' notebook,
+`evaluation/manuscript_table.ipynb`, fills that column from it. `rouge_l` here is
+`rougeL`, over each note as one sequence. It comes out 6.9 to 19.5 points lower on
+those files and equals the authors' own `rougeL` where their `results/` folder still
+matches the paper. `rouge_lsum` exists only for this comparison, since it rewards
+line breaks: the same GPT-4 notes score 45.97 as published and 42.56 with line breaks
+removed. To repeat the checks on a clone of the repository:
 
 ```sh
 ACI_BENCH_CHECKOUT=/path/to/aci-bench uv run python -m unittest tests.test_aci_bench_published
@@ -182,7 +199,8 @@ ACI_BENCH_CHECKOUT=/path/to/aci-bench uv run python -m unittest tests.test_aci_b
 
 **Compared with PriMock57.** Measured from both datasets' files the same way. A turn is
 a run of lines by one speaker. A word is a run of letters or digits, with ACI-BENCH's
-split contractions (`do n't`, `gon na`) joined first.
+split contractions (`do n't`, `gon na`) joined first. The doctor and patient rows are
+approximate for ACI-BENCH, because of the swapped tags above.
 
 | Measure | PriMock57 | ACI-BENCH |
 | --- | ---: | ---: |
@@ -194,14 +212,14 @@ split contractions (`do n't`, `gon na`) joined first.
 | Doctor's share of the words | 62% | 72% |
 | Note words, mean | 137 | 428 |
 
-ACI-BENCH visits have fewer turns, and its doctors talk longer and say more of the
-words, in all three subsets: 23.5, 27.0, and 34.7 words per doctor turn in
-`virtassist`, `virtscribe`, and `aci`. Patients talk alike in both datasets. ACI-BENCH
-notes are three times longer and written in full sections, where PriMock57 notes are
-short shorthand. Turn counts are the least comparable measure: PriMock57 has one
-channel per speaker, and 41% of its turns start while the other person is still
-talking, often a word or two of backchannel. ACI-BENCH has one speaker per line and
-no overlap.
+ACI-BENCH visits have fewer turns, and its doctors talk in longer turns and say more
+of the words: 23.5, 27.0, and 34.7 words per doctor turn in `virtassist`,
+`virtscribe`, and `aci`. Patients talk alike in both datasets. ACI-BENCH notes are
+three times longer and written in full sections, where PriMock57 notes are short
+shorthand. Turn counts are the least comparable measure. PriMock57 has one channel per
+speaker, and 41% of its turns start while the other person is still talking. Those
+are not mostly backchannel: their median is 11 words, against 10 for all turns, and
+15% have two words or fewer. ACI-BENCH has one speaker per line and no overlap.
 
 ### MEDIQA-Chat 2023
 

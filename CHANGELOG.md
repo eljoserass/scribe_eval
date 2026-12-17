@@ -24,9 +24,12 @@ break interfaces.
   `berta_full.toml` run PriMock57 with Scribnic's metrics.
 - ACI-BENCH, `scribe-eval prepare aci_bench`: 207 role-played visits with speaker
   turns, full reference notes, the official splits `train`, `valid`, and `test1` to
-  `test3`, and each visit's subset in metadata. No audio. Its counts match the
-  paper, and `rouge_1` and `rouge_2` reproduce the paper's scores on 61 published
-  prediction files.
+  `test3`, and each visit's subset in metadata. No audio. Its `aci` visits keep
+  their uncorrected ASR and list in `asr_corrections` what the corrected version
+  fixes. Its counts match the paper, and `rouge_1`, `rouge_2`, and `rouge_lsum`
+  reproduce the paper's scores on 61 published prediction files.
+- `rouge_lsum`, ROUGE-Lsum on notes, only when an experiment names it. It is there to
+  compare with ACI-BENCH's paper and joins no default group.
 
 ### Changed
 
