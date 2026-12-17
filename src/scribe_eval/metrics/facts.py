@@ -43,7 +43,8 @@ _PROMPTS = Path(__file__).parent / "assets" / "omissionbench"
 _TEMPLATE_FIELDS = re.compile(r"\{(note|facts_block)\}")
 _MIN_QUOTE_CHARACTERS = 8
 _QUOTE_HEAD_CHARACTERS = 60
-_DEFAULT_FACTS_PER_CALL = 20
+# About one call per PriMock57 note, as OmissionBench asks about all facts at once.
+_DEFAULT_FACTS_PER_CALL = 40
 # The check, then the second look, by the kind of text scored.
 _PROMPT_FILES = {
     "note": ("pipeline_check_binary.txt", "pipeline_refute.txt"),

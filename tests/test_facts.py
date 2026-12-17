@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from scribe_eval import run_experiment
 from scribe_eval.artifacts import (
     DiarizedTranscript,
     Fact,
@@ -20,8 +21,11 @@ from scribe_eval.datasets.prepared import PreparedDataset, write_dataset, write_
 from scribe_eval.metrics import METRICS, configure_metrics
 from scribe_eval.metrics import facts as facts_module
 from scribe_eval.metrics.facts import quote_in_text
+from scribe_eval.storage import read_jsonl
 from scribe_eval.telemetry import SampleTelemetry
 from scribe_eval.types import Prediction, Sample
+
+from .helpers import EXPERIMENT, FakePipeline, write_tiny_dataset
 
 FACTS = Facts(
     (
@@ -383,3 +387,49 @@ class FactCoverageTests(unittest.TestCase):
         for name, digest in published.items():
             data = (folder / name).read_bytes()
             self.assertEqual(hashlib.sha256(data).hexdigest(), digest)
+
+
+class FactCoverageRunTests(unittest.TestCase):
+    def test_a_whole_run_scores_notes_and_transcripts_and_reports_the_names(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            write_tiny_dataset(root / "data" / "tiny", ["a", "b"])
+            write_sample(root / "data" / "tiny", "a", [FACTS], {"audio_seconds": 1.0})
+            write_dataset(
+                root / "data" / "tiny",
+                name="tiny",
+                version="1",
+                language="en",
+                license="test",
+                source="test",
+            )
+            experiment = root / "experiment.toml"
+            experiment.write_text(
+                EXPERIMENT.replace('"resources"]', '"resources", "facts"]'),
+                encoding="utf-8",
+            )
+            run, results = run_experiment(
+                experiment,
+                data_directory=root / "data",
+                run_directory=root / "run",
+                pipeline=FakePipeline(),
+                judge=ScriptedJudge({"Allergic to penicillin."}),
+            )
+            metrics = results["datasets"]["tiny"]["metrics"]
+            for name in ("fact_coverage", "transcript_fact_coverage"):
+                self.assertEqual(metrics[name]["n"], 1)
+                self.assertEqual(metrics[name]["missing_critical"], 1.0)
+            rows = read_jsonl(run / "datasets" / "tiny" / "scores.jsonl")
+            named = {
+                row["metric"]: row["details"]["missing_critical"]
+                for row in rows
+                if "missing_critical" in row["details"]
+            }
+            self.assertEqual(
+                named,
+                {
+                    "fact_coverage": ["a: Allergic to penicillin."],
+                    "transcript_fact_coverage": ["a: Allergic to penicillin."],
+                },
+            )
+            self.assertTrue((run / "report.html").exists())
