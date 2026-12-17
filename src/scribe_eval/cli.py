@@ -67,7 +67,8 @@ def prepare(
         )
     except (ValueError, OSError) as error:
         raise _fail(error) from error
-    print(f"{dataset.name}: {len(dataset.splits['all'])} samples in {dataset.root}")
+    counts = ", ".join(f"{split} {len(ids)}" for split, ids in dataset.splits.items())
+    print(f"{dataset.name} in {dataset.root}, samples by split: {counts}")
 
 
 @app.command()

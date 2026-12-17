@@ -51,9 +51,15 @@ def plan_dataset(
             dataset's language.
     """
     if entry.split not in dataset.splits:
-        raise ValueError(f"Dataset {dataset.name!r} has no split {entry.split!r}.")
+        raise ValueError(
+            f"Dataset {dataset.name!r} has no split {entry.split!r}; "
+            f"it has {', '.join(dataset.splits)}."
+        )
     if not satisfies(dataset.provides, entry.input):
-        raise ValueError(f"Dataset {dataset.name!r} has no {entry.input!r} input.")
+        raise ValueError(
+            f"Dataset {dataset.name!r} has no {entry.input!r} input; "
+            f"it provides {', '.join(sorted(dataset.provides))}."
+        )
     produced = pipeline.produces(entry.input)
 
     planned = []

@@ -12,8 +12,9 @@ from unittest import mock
 
 import numpy as np
 
+from scribe_eval.artifacts import Note
 from scribe_eval.datasets import primock57, teme
-from scribe_eval.datasets.prepared import PreparedDataset
+from scribe_eval.datasets.prepared import PreparedDataset, write_dataset, write_sample
 
 TEXTGRID = """
         intervals [1]:
@@ -37,6 +38,43 @@ def write_wav(path: Path, samples: list[int]) -> None:
     with wave.open(str(path), "wb") as audio:
         audio.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
         audio.writeframes(np.array(samples, dtype="<i2").tobytes())
+
+
+class PreparedSplitTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+
+    def test_official_splits_keep_only_samples_on_disk(self):
+        root = self.root / "split"
+        for sample_id in ("a", "b"):
+            write_sample(root, sample_id, [Note("x")], {})
+        splits = {"train": ["a", "missing"], "test": ["b"], "valid": ["gone"]}
+        write_dataset(
+            root,
+            name="split",
+            version="1",
+            language="en",
+            license="t",
+            source="t",
+            splits=splits,
+        )
+        self.assertEqual(PreparedDataset(root).splits, {"train": ["a"], "test": ["b"]})
+
+    def test_sample_in_no_official_split_is_an_error(self):
+        root = self.root / "orphan"
+        write_sample(root, "a", [Note("x")], {})
+        with self.assertRaisesRegex(ValueError, "in no split: a"):
+            write_dataset(
+                root,
+                name="orphan",
+                version="1",
+                language="en",
+                license="t",
+                source="t",
+                splits={"train": ["b"]},
+            )
 
 
 class PriMockTests(unittest.TestCase):

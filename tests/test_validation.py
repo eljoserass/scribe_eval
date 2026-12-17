@@ -59,8 +59,13 @@ class ValidationTests(unittest.TestCase):
             root, name="text_only", version="1", language="en", license="t", source="t"
         )
         entry = DatasetEntry("text_only", "all", "audio", ())
-        with self.assertRaisesRegex(ValueError, "no 'audio' input"):
+        with self.assertRaisesRegex(ValueError, "no 'audio' input; it provides note"):
             plan_dataset(entry, PreparedDataset(root), FakePipeline())
+
+    def test_unknown_split_lists_the_available_ones(self):
+        entry = DatasetEntry("tiny", "test1", "audio", ())
+        with self.assertRaisesRegex(ValueError, "no split 'test1'; it has all"):
+            plan_dataset(entry, self.dataset, FakePipeline())
 
     def test_judged_metrics_need_a_judge(self):
         for metrics in (("link_correct",), ("grounding",)):
