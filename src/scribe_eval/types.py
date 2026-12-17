@@ -81,11 +81,16 @@ class Requires:
 
 @dataclass(frozen=True)
 class Score:
-    """One metric's value for one prediction."""
+    """One metric's value for one prediction.
+
+    Attributes:
+        details: Counts behind the value, and lists of names where a metric
+            reports what it found, such as missing facts.
+    """
 
     metric: str
     value: float
-    details: dict[str, float] = field(default_factory=dict)
+    details: dict[str, float | list[str]] = field(default_factory=dict)
 
 
 class Metric(Protocol):

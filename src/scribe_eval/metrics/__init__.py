@@ -6,6 +6,7 @@ from ..judge import Asker
 from ..types import Metric
 from .clinical_bertscore import ClinicalBertScore
 from .diarization import DiarizationErrorRate, JaccardErrorRate
+from .facts import FactCoverage
 from .grounding import Grounding
 from .link_correct import LinkCorrect
 from .note_format import CompressionRatio, FleschReadingEase, NoteWords
@@ -48,6 +49,8 @@ _ALL: tuple[Metric, ...] = (
     LinkCorrect("link"),
     LinkCorrect("correct"),
     Grounding(),
+    FactCoverage("fact_coverage", "note"),
+    FactCoverage("transcript_fact_coverage", "transcript"),
     ElapsedSeconds(),
     RealTimeFactor(),
     PeakMemory(),
