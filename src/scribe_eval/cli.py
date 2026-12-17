@@ -50,7 +50,9 @@ def _fail(error: Exception) -> typer.Exit:
 
 @app.command()
 def prepare(
-    name: Annotated[str, typer.Argument(help="Dataset: primock57, teme, or smoke")],
+    name: Annotated[
+        str, typer.Argument(help="Dataset: aci_bench, primock57, teme, or smoke")
+    ],
     *,
     source: Annotated[Path | None, typer.Option(help="Local raw data")] = None,
     sample_id: Annotated[

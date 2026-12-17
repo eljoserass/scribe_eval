@@ -1,5 +1,6 @@
 """Check conversion from raw formats to the common one."""
 
+import csv
 import json
 import shutil
 import subprocess
@@ -13,7 +14,7 @@ from unittest import mock
 import numpy as np
 
 from scribe_eval.artifacts import Note
-from scribe_eval.datasets import primock57, teme
+from scribe_eval.datasets import aci_bench, primock57, teme
 from scribe_eval.datasets.prepared import PreparedDataset, write_dataset, write_sample
 
 TEXTGRID = """
@@ -230,3 +231,117 @@ class TemeArchiveTests(unittest.TestCase):
     def test_undecodable_audio_is_an_error(self):
         with self.assertRaisesRegex(ValueError, "could not decode"):
             teme.decode_mp3(b"not audio", self.root / "audio.wav")
+
+
+ACI_DIALOGUE = """[doctor] hi , martha . how are you ?
+
+[patient] i'm doing okay .
+all right . any other questions for me ?
+[patient_guest] she has n't slept .
+[doctor]
+[ inaudible 00:09:25 ] sick every month .
+"""
+
+
+class AciBenchDialogueTests(unittest.TestCase):
+    def setUp(self):
+        self.segments = aci_bench.parse_dialogue(ACI_DIALOGUE).segments
+
+    def test_speaker_tags_become_speakers(self):
+        speakers = [segment.speaker for segment in self.segments]
+        self.assertEqual(speakers, ["doctor", "patient", None, "patient_guest", None])
+        self.assertEqual(self.segments[0].text, "hi , martha . how are you ?")
+        self.assertIsNone(self.segments[0].start)
+
+    def test_untagged_lines_stay_unattributed_with_their_words(self):
+        self.assertEqual(
+            self.segments[2].text, "all right . any other questions for me ?"
+        )
+        self.assertEqual(
+            self.segments[4].text, "[ inaudible 00:09:25 ] sick every month ."
+        )
+
+    def test_blank_lines_and_bare_tags_leave_no_empty_turn(self):
+        self.assertEqual(len(self.segments), 5)
+        self.assertTrue(all(segment.text for segment in self.segments))
+
+
+def write_aci_checkout(root: Path) -> None:
+    """Write the challenge files of a fake checkout: one encounter per split."""
+    directory = root / "data" / "challenge_data"
+    directory.mkdir(parents=True)
+    subsets = ["virtassist", "virtscribe", "aci", "aci", "aci"]
+    for number, (split, prefix) in enumerate(aci_bench.SPLIT_FILES.items(), 1):
+        encounter = f"D2N{number:03d}"
+        subset = subsets[number - 1]
+        data = directory / f"{prefix}.csv"
+        with data.open("w", encoding="utf-8", newline="") as stream:
+            writer = csv.writer(stream)
+            writer.writerow(["dataset", "encounter_id", "dialogue", "note"])
+            dialogue = f"[doctor] hello {split} .\n[patient] hi ."
+            writer.writerow([subset, encounter, dialogue, f"  NOTE {split}\n\nPLAN\n"])
+        metadata = directory / f"{prefix}_metadata.csv"
+        with metadata.open("w", encoding="utf-8", newline="") as stream:
+            writer = csv.writer(stream)
+            writer.writerow(["dataset", "encounter_id", "id", "cc", "2nd_complaints"])
+            writer.writerow([subset, encounter, f"X{number}", "back pain", "gout; "])
+
+
+class AciBenchTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        write_aci_checkout(self.root / "checkout")
+
+    def prepare(self, **selection) -> PreparedDataset:
+        """Convert the fake checkout without network."""
+        output = self.root / "aci_bench"
+        aci_bench.prepare(output, source=self.root / "checkout", **selection)
+        return PreparedDataset(output)
+
+    def test_official_splits_and_subsets_are_kept(self):
+        dataset = self.prepare()
+        self.assertEqual(
+            dataset.splits,
+            {
+                "train": ["D2N001"],
+                "valid": ["D2N002"],
+                "test1": ["D2N003"],
+                "test2": ["D2N004"],
+                "test3": ["D2N005"],
+            },
+        )
+        sample = dataset.sample("D2N002")
+        self.assertEqual(sample.split, "valid")
+        self.assertEqual(sample.metadata["subset"], "virtscribe")
+        self.assertEqual(sample.metadata["transcription"], "human")
+        self.assertEqual(sample.metadata["source_id"], "X2")
+        self.assertEqual(sample.metadata["secondary_complaints"], ["gout"])
+        self.assertEqual(dataset.sample("D2N003").metadata["transcription"], "asr")
+
+    def test_transcript_and_note_without_audio(self):
+        dataset = self.prepare()
+        sample = dataset.sample("D2N001")
+        self.assertEqual(dataset.provides, {"diarized_transcript", "note"})
+        self.assertEqual(sample.artifact("note").text, "NOTE train\n\nPLAN")
+        speakers = [s.speaker for s in sample.artifact("diarized_transcript").segments]
+        self.assertEqual(speakers, ["doctor", "patient"])
+
+    def test_ids_keep_only_splits_with_samples(self):
+        dataset = self.prepare(ids=["D2N004"])
+        self.assertEqual(dataset.splits, {"test2": ["D2N004"]})
+
+    def test_limit_follows_id_order(self):
+        dataset = self.prepare(limit=2)
+        self.assertEqual(dataset.splits, {"train": ["D2N001"], "valid": ["D2N002"]})
+
+    def test_unknown_id_is_an_error(self):
+        with self.assertRaisesRegex(ValueError, "D2N999"):
+            self.prepare(ids=["D2N999"])
+
+    def test_metadata_for_another_encounter_is_an_error(self):
+        path = self.root / "checkout/data/challenge_data/valid_metadata.csv"
+        path.write_text(path.read_text().replace("D2N002", "D2N099"))
+        with self.assertRaisesRegex(ValueError, "valid_metadata.csv"):
+            self.prepare()
