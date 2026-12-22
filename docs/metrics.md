@@ -11,6 +11,8 @@ metric or a whole group. Nothing here measures clinical safety yet.
 | `transcription` | `transcript_rouge_1`, `transcript_rouge_l` | `transcript` | `transcript` | Mean |
 | `transcription` | `transcript_bleu` | `transcript` | `transcript` | Corpus, mean |
 | `transcription_semantic` | `clinical_bertscore` | `transcript` | `transcript` | Global, sample mean |
+| `transcription_clinical` | `transcript_errors` | `transcript` | `transcript` | Per consultation, per 1,000 words, by type |
+| `transcription_clinical` | `transcript_errors_in_note` | `transcript`, `note` | `transcript` | Per consultation, share repeated |
 | `diarization` | `der` | `diarized_transcript` | `diarized_transcript` | Global, by cause |
 | `diarization` | `jer` | `diarized_transcript` | `diarized_transcript` | Mean |
 | `note_format` | `note_words` | `note` | — | Mean, max |
@@ -157,6 +159,129 @@ grounding = supported facts / extracted facts
   human judgments. PriMock57's incorrect-statement annotations are the planned check.
 
 
+## Transcription errors, and those that reach the note
+
+WER weighs a lost "no" like a lost "um". These two metrics ask a judge which errors
+matter.
+
+| Metric | Question | Value |
+| --- | --- | --- |
+| `transcript_errors` | Which transcription errors change clinical content? | Serious errors in a consultation |
+| `transcript_errors_in_note` | Does the generated note repeat them? | Errors the note repeats, serious or not |
+
+Each error in `scores.jsonl` has its line in the reference, the words said and
+written, a type, a severity, and the judge's reason. This one is from Whisper turbo
+on PriMock57:
+
+```json
+{"line": 108, "said": "Lisinopril? Is that?", "written": "let's listen up real listen up real",
+ "type": "medication", "severity": 2,
+ "why": "The name of the second regular medication is replaced by nonsense, so lisinopril is not recorded."}
+```
+
+- **Types:** `medication`, `number_or_dose`, `negation`, `symptom_or_diagnosis`,
+  `body_site`, and `other`.
+- **Severity:** reading only the transcript, 2 could change what a clinician
+  understands of the patient's condition or treatment, and 1 changes clinical
+  information but not that understanding. Errors rated 0 are dropped. The question is
+  the one WER is Unaware asked its clinicians.
+- **In the note,** each error is `repeated`, `corrected`, or `absent`. An absent one may
+  have been lost because of the transcript or left out by the note step.
+
+**How it works.** The transcript is aligned with the reference as for WER, keeping the
+raw text. The judge sees 10 utterances at a time, with the 3 before them as context, and
+the changed words tagged: `I take [-lisinopril-] {+loratadine+}`. Parts where WER sees
+no error aren't asked about. One more question per consultation traces the errors to
+the note.
+
+```toml
+[metric_settings.transcript_errors]
+lines_per_question = 10
+context_lines = 3
+```
+
+`transcript_errors_in_note` takes the same settings. Keep them equal, and the judge's
+cache answers its first step for free.
+
+**Where it comes from.** The prompts are this project's; the ideas are not.
+
+| Work | What it does | What differs here |
+| --- | --- | --- |
+| [WER is Unaware](https://arxiv.org/abs/2511.16544), Ellis et al., IWSDS 2026 | Two clinicians rate utterances 0–2, and an optimized judge imitates them | Same scale, plus the place and type of each error |
+| [CMWE](https://arxiv.org/abs/2612.12392), Hoang et al., Google, ML4H 2026 Findings | Aligns, tags the changed words in segments of about 25, and a judge picks the critical errors among nine types; a second question drops those the context resolves | Segments are utterances, one question instead of two, six types, and a severity |
+| [TEME](https://doi.org/10.65109/RHNT7438), Villarroya-Martinez et al., AAMAS 2026 | In Spanish, three agents grade medication, dose, and consistency errors | One judge, and the error's place |
+| [Latif et al.](https://proceedings.mlr.press/v333/latif26a.html), CHIL 2026 | Plants one error per transcript and follows it to the note | Follows the errors the ASR really made |
+
+### What was checked
+
+`scripts/check_transcript_errors.py` runs three checks with the metric's own code:
+
+- **Clinicians:** the 175 PriMock57 utterances of WER is Unaware, 48 of them serious.
+- **Planted:** 54 errors in 12 PriMock57 consultations whose every line also got
+  harmless changes, such as dropped fillers.
+- **Note:** 12 planted errors against a reference note as it was, changed to repeat the
+  error, or without the sentence.
+
+Measured on 22 December 2026:
+
+| Check | `claude-opus-5-6` | `claude-haiku-5-5` |
+| --- | --- | --- |
+| Clinicians: Cohen's kappa, 0–2 | 0.65 | 0.55 |
+| Clinicians: serious ones rated 2 | 39 of 48 | 41 of 48 |
+| Clinicians: the rest rated 2 | 8 of 127 | 15 of 127 |
+| Clinicians: serious ones rated 1 or 2 | 48 of 48 | 48 of 48 |
+| Clinicians: the rest rated 1 or 2 | 31 of 127 | 51 of 127 |
+| Planted: found, with the right type | 52, 51 of 54 | 52, 51 of 54 |
+| Planted: false alarms on 1,329 other lines | 0 | 4 |
+| Note: right outcome | 36 of 36 | 33 of 36 |
+
+The two clinicians agree with each other at kappa 0.57. The judge is compared with the
+label they settled on together, so the figures aren't the same measure.
+
+Opus was also asked 86 of the questions on real transcripts twice. Both times it put
+serious errors on the same 14 lines, and errors of any severity on 67 lines, 61 of
+them shared.
+
+```bash
+uv run python scripts/check_transcript_errors.py --model judge
+```
+
+On transcripts made earlier, Opus found this in the same 14 PriMock57 consultations,
+21,043 reference words:
+
+| Serious errors | Whisper small | Whisper turbo |
+| --- | --- | --- |
+| All | 47 | 33 |
+| Medication | 14 | 12 |
+| Symptom or diagnosis | 13 | 9 |
+| Negation | 10 | 6 |
+| Number or dose | 4 | 4 |
+| Body site, other | 6 | 2 |
+
+Bonsai 4B's notes from Whisper small repeated 23 of 76 errors in 8 consultations. In
+one, "for a wee" became "for a week", and the note says "increased frequency of bowel
+motions". These consultations weren't drawn at random, so they illustrate the metric
+and don't rank the models.
+
+### Limits
+
+- **Compare runs with the same judge only.** No local model has been checked.
+- **Slow with a remote judge.** `score` asks one question at a time, about one per 10
+  utterances. Eight consultations took over seven minutes with Opus. Answers are
+  cached, so a stopped `score` continues where it was.
+- **How serious is harder than where.** Judge and clinicians disagree mostly on
+  severity.
+- **Planted errors are easy.** Most swap a word for an unrelated one.
+- **The reference has gaps.** When it misses a word the ASR heard, the word counts as
+  invented. Reading turbo's 33 serious errors turned up a few of these, such as a "No."
+  after "do you smoke at all?".
+- **It counts mentions.** A drug misspelt three times is three errors.
+- **English only so far.** Other languages run, and the manifest says
+  `checked_in_this_language: false`.
+- **Tag format.** Tagging the changed words was chosen over showing both versions after
+  trying both on the clinicians' utterances, so that check isn't fully independent.
+- Claude ran at low effort, through a local adapter that isn't part of the package.
+
 ## Model metrics
 
 `bertscore`, `bleurt`, `negbleurt`, and `clinical_bertscore` run neural models, so they
@@ -299,7 +424,6 @@ Published metrics first; anything adapted says so.
 | Omissions | Facts the transcript establishes, graded by severity, each checked against the note; flag a note missing a critical one | A judge | [OmissionBench](https://arxiv.org/abs/2608.31016); MED-OMIT |
 | Facts | Coverage, omission, contradiction against the reference note, then unmatched facts checked against the transcript | A judge | [Latif et al. 2026](https://proceedings.mlr.press/v333/latif26a.html) |
 | Sections | Reference-based metrics per section, as ACI-BENCH scores its four divisions | Section detection, as ACI-BENCH does with regular expressions | ACI-BENCH, CliniKnote |
-| ASR severity | Medication, dose, and consistency errors graded none, minor, or major | A judge | TEME, AAMAS 2026 |
 
 ## Validating judges
 

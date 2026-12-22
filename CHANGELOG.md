@@ -22,12 +22,19 @@ break interfaces.
 - `scripts/setup_berta.sh` installs Berta's environment and links the models on
   Linux and macOS, and `experiments/primock57/berta_smoke.toml` and
   `berta_full.toml` run PriMock57 with Scribnic's metrics.
+- `transcript_errors`: a judge lists the transcription errors that change clinical
+  content, each with its place, type, and severity.
+- `transcript_errors_in_note`: which of those errors the generated note repeats.
+- `scripts/check_transcript_errors.py` checks a judge on both, against clinicians'
+  ratings and planted errors.
 
 ### Changed
 
 - Experiments are grouped by dataset and named after their pipeline, as in
   `experiments/primock57/scribnic_full.toml`. Each says whether it runs a scribe out of
   the box or a hybrid.
+- A judge's answer is checked against its schema before it is cached, so a bad answer
+  can be asked again.
 
 ## [0.1.0] - 2026-11-19
 
