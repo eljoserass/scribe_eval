@@ -64,6 +64,9 @@ ACI-BENCH and ADS details come partly from summaries of their full text.
   3.3% against 4.7%, yet made 21 major clinical errors against 12, judged by three
   GPT-4o agents on medication, dose, and consistency. Its Clinical BERTScore gave 0.97
   to a drug name that doesn't exist. [16]
+- **A judge can pick the critical ASR errors.** Google's CMWE keeps about 5 of 297 word
+  edits per consultation, sorted into nine types. Its clinicians checked the
+  companion fact metric, on 22 transcripts. The data are private. [20]
 - **Judges agree least on form.** GPT-4o matched clinicians well on relevance,
   completeness, and comprehension, poorly on fluency, brevity, coherence, and
   structuring. Clinicians agreed with each other about 54% of the time. [2]
@@ -81,6 +84,7 @@ ACI-BENCH and ADS details come partly from summaries of their full text.
 | Impact of ASR errors, Kendall's τ (172 utterances, [6]) | WER 0.16, term errors 0.29 |
 | Finding significant errors by term errors | Precision 67%, recall 25% |
 | Finding significant errors by WER above 0.3 | Precision 35%, recall 73% |
+| `transcript_errors` against clinicians' 0–2 ratings (175 utterances, [6]) | Opus 5.6 κ 0.65, Haiku 5.5 κ 0.55 |
 
 Term errors are precise but miss most serious errors: lost negations like "No.", and
 terms outside the list. "Paracetamol" isn't on it.
@@ -121,3 +125,4 @@ four without running a scribe.
 17. Sanni et al., [Afrispeech-Dialog: A Benchmark Dataset for Spontaneous English Conversations in Healthcare and Beyond](https://aclanthology.org/2025.naacl-long.426/), NAACL 2025.
 18. Schumacher et al., [Extrinsically-Focused Evaluation of Omissions in Medical Summarization](https://arxiv.org/abs/2311.08303), ML4H 2024. MED-OMIT.
 19. Srivastav et al., [Open ASR Leaderboard](https://arxiv.org/abs/2510.06961), arXiv 2025. Code: [open_asr_leaderboard](https://github.com/huggingface/open_asr_leaderboard).
+20. Hoang et al., [Measuring What Matters: Introducing LLM-as-a-Judge Metrics for Ambient Medical AI Scribe](https://arxiv.org/abs/2612.12392), ML4H 2026 Findings.

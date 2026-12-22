@@ -22,6 +22,7 @@ from .resources import (
     Tokens,
 )
 from .semantic import BertScore, Bleurt, NegBleurt
+from .transcript_errors import TranscriptErrors, TranscriptErrorsInNote
 from .transcription import CHARACTER_ERROR_RATE, WORD_ERROR_RATE
 
 _ALL: tuple[Metric, ...] = (
@@ -31,6 +32,8 @@ _ALL: tuple[Metric, ...] = (
     Rouge("transcript_rouge_1", "rouge1", "transcript", "transcription"),
     Rouge("transcript_rouge_l", "rougeL", "transcript", "transcription"),
     Bleu("transcript_bleu", "transcript", "transcription"),
+    TranscriptErrors(),
+    TranscriptErrorsInNote(),
     DiarizationErrorRate(),
     JaccardErrorRate(),
     NoteWords(),

@@ -36,9 +36,8 @@ from importlib.resources import files
 from pathlib import Path
 from statistics import fmean
 
-import jiwer
-
 from ..types import Prediction, Requires, Sample, Score, find_artifact
+from .alignment import align_to_segments
 from .models import LoadedModels, apply_settings, require_semantic, resolve_device
 from .text import normalize_text
 
@@ -48,9 +47,6 @@ def split_by_reference(
 ) -> list[tuple[str, str]]:
     """Pair each reference utterance with the hypothesis words aligned to it.
 
-    Matched and substituted words follow their reference word. An inserted word
-    joins the utterance of the reference word before it.
-
     Args:
         reference_segments: Normalized reference utterances, in order.
         hypothesis: The normalized predicted transcript.
@@ -59,29 +55,12 @@ def split_by_reference(
         (reference, hypothesis) pairs for non-empty utterances. A hypothesis is
         empty when everything in that utterance was missed.
     """
-    owners = []
-    words = []
-    for index, text in enumerate(reference_segments):
-        segment_words = text.split()
-        words.extend(segment_words)
-        owners.extend([index] * len(segment_words))
-    if not words:
-        return []
-    spans: list[list[str]] = [[] for _ in reference_segments]
     hypothesis_words = hypothesis.split()
-    if hypothesis_words:
-        output = jiwer.process_words(" ".join(words), hypothesis)
-        for chunk in output.alignments[0]:
-            for offset in range(chunk.hyp_end_idx - chunk.hyp_start_idx):
-                if chunk.type == "insert":
-                    anchor = max(chunk.ref_start_idx - 1, 0)
-                else:
-                    anchor = chunk.ref_start_idx + offset
-                spans[owners[anchor]].append(
-                    hypothesis_words[chunk.hyp_start_idx + offset]
-                )
+    spans = align_to_segments(
+        [text.split() for text in reference_segments], hypothesis_words
+    )
     return [
-        (text, " ".join(span))
+        (text, " ".join(hypothesis_words[position] for position in span))
         for text, span in zip(reference_segments, spans, strict=True)
         if text.split()
     ]

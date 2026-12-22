@@ -81,11 +81,15 @@ class Requires:
 
 @dataclass(frozen=True)
 class Score:
-    """One metric's value for one prediction."""
+    """One metric's value for one prediction.
+
+    Details are numbers that `aggregate` reads and, optionally, lists of records for
+    a reader, such as the errors a metric found.
+    """
 
     metric: str
     value: float
-    details: dict[str, float] = field(default_factory=dict)
+    details: dict[str, float | list[dict[str, object]]] = field(default_factory=dict)
 
 
 class Metric(Protocol):

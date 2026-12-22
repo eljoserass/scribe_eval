@@ -100,10 +100,48 @@ class Judge:
             raise ValueError(f"The judge gave no valid answer: {error}") from error
 
     def ask(self, prompt: str, schema: dict) -> dict:
-        """Answer from the cache, or ask the model and remember the result."""
+        """Answer from the cache, or ask the model and remember a valid answer.
+
+        Raises:
+            ValueError: If the model fails or its answer breaks the schema. That
+                answer isn't cached, so asking again can succeed.
+        """
         key = self._key(prompt, schema)
         answers = self._cached()
         if key not in answers:
-            answers[key] = self._request(prompt, schema)
-            append_jsonl(self.cache_path, {"key": key, "answer": answers[key]})
+            answer = self._request(prompt, schema)
+            check_answer(answer, schema)
+            answers[key] = answer
+            append_jsonl(self.cache_path, {"key": key, "answer": answer})
         return answers[key]
+
+
+def check_answer(answer: object, schema: dict, path: str = "answer") -> None:
+    """Check an answer against the parts of JSON Schema that judge metrics use.
+
+    Those are objects with required keys, arrays, strings, integers, and enums.
+    Servers are asked to enforce the schema, but not all of them do.
+
+    Raises:
+        ValueError: If a key is missing, or a value has the wrong type or isn't one
+            of the allowed ones.
+    """
+    types = {"object": dict, "array": list, "string": str, "integer": int}
+    expected = types.get(schema.get("type"), object)
+    # True is an integer in Python, but not an integer label.
+    if not isinstance(answer, expected) or (
+        expected is int and isinstance(answer, bool)
+    ):
+        raise ValueError(f"The judge's {path} isn't a valid {schema['type']}.")
+    if "enum" in schema and answer not in schema["enum"]:
+        raise ValueError(f"The judge's {path} isn't one of {schema['enum']}.")
+    if expected is list:
+        for index, item in enumerate(answer):
+            check_answer(item, schema.get("items", {}), f"{path}[{index}]")
+    if expected is dict:
+        missing = [key for key in schema.get("required", ()) if key not in answer]
+        if missing:
+            raise ValueError(f"The judge's {path} lacks {', '.join(missing)}.")
+        for key, rules in schema.get("properties", {}).items():
+            if key in answer:
+                check_answer(answer[key], rules, f"{path}.{key}")
