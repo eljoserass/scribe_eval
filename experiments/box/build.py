@@ -8,7 +8,6 @@ runs/box/order.txt, one line per experiment: name, prepared dataset, what it nee
 """
 
 import os
-import shutil
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -58,6 +57,18 @@ NOTE_METRICS = [
     "prompt_tokens",
     "completion_tokens",
 ]
+# What a note step does besides writing the note, and the prompts it needs.
+REVIEWS = {
+    "facts_first": ("facts",),
+    "check": ("facts", "check", "correct"),
+    "revise": ("revise",),
+}
+# The metrics of a review that need no judge.
+REVIEW_METRICS = {
+    "facts_first": ["listed_facts"],
+    "check": ["listed_facts", "reported_missing", "review_failed"],
+    "revise": ["review_failed"],
+}
 
 order: list[str] = []
 
@@ -72,15 +83,19 @@ def experiment(
     split: str = "all",
     limit: int | None = None,
     needs: str = "-",
-    prompt: str | None = None,
+    prompts: dict[str, str] | None = None,
 ) -> None:
-    """Write one experiment folder and add it to the queue."""
+    """Write one experiment folder and add it to the queue.
+
+    `prompts` gives the file in `prompts/` that each file of the folder copies.
+    """
     limit = TRIAL or limit
     folder = CONFIG / name
-    folder.mkdir(parents=True)
+    folder.mkdir(parents=True, exist_ok=True)
     (folder / "workflow.toml").write_text(workflow, "utf-8")
-    if prompt:
-        shutil.copy(HERE / "prompts" / prompt, folder / "prompt.md")
+    for target, prompt in (prompts or {}).items():
+        text = (HERE / "prompts" / prompt).read_text("utf-8")
+        (folder / target).write_text(text, "utf-8")
     quoted = ", ".join(f'"{metric}"' for metric in metrics)
     (folder / "experiment.toml").write_text(
         f'name = "{name}"\n\n[pipeline]\ntype = "scribnic"\nworkflow = "workflow.toml"\n\n'
@@ -139,6 +154,7 @@ def note(
     source: str = "transcript",
     visit: bool = False,
     style: str = "",
+    review: str = "",
     needs: str = "-",
     split: str = "all",
 ) -> None:
@@ -175,22 +191,43 @@ cache-ram = 0
 """
     if model.startswith("lfm3"):
         workflow += "jinja = true\ncontext-shift = false\ntemp = 0.0\ntop-k = 50\ntop-p = 1.0\nmin-p = 0.0\nreasoning-budget = 0\n"
+    style = style or ("visit" if visit else "soap")
+    prompts = {"prompt.md": f"{style}_{language}.md"}
+    metrics = NOTE_METRICS + (["rouge_lsum"] if visit else [])
+    if review:
+        workflow += f'\n[steps.note.review]\nmethod = "{review}"\n'
+        if review != "revise":
+            # One PriMock57 consultation of 1,700 words already gave 40 facts.
+            workflow += "max_facts = 60\n"
+        if review == "check":
+            workflow += "facts_per_request = 4\n"
+        for name in REVIEWS[review]:
+            workflow += f'{name} = "{name}.md"\n'
+            prompts[f"{name}.md"] = f"{name}_{language}.md"
+        metrics = metrics + REVIEW_METRICS[review]
+    name = f"{dataset}{speakers}-note-{model}"
+    if style not in ("soap", "visit"):
+        name += f"-{style}"
+    if review:
+        name += f"-{review}"
     experiment(
-        f"{dataset}{speakers}-note-{model}" + (f"-{style}" if style else ""),
+        name,
         dataset,
         source,
-        NOTE_METRICS + (["rouge_lsum"] if visit else []),
+        metrics,
         workflow,
         split=split,
         needs=needs,
-        prompt=f"{style or ('visit' if visit else 'soap')}_{language}.md",
+        prompts=prompts,
     )
 
 
 def main() -> None:
-    """Rebuild the folder and the order."""
-    shutil.rmtree(CONFIG, ignore_errors=True)
+    """Write every folder and the order.
 
+    Folders are written over, not deleted: a queue may be running, and the same text
+    leaves its experiments as they were.
+    """
     # 1. PriMock57: recorded people, English.
     for model in ("nemotron", "whisper_small", "qwen3_asr"):
         speech("primock57", "en", model)
@@ -214,6 +251,11 @@ def main() -> None:
     for style in ("gp", "gp_example", "soap_checklist"):
         for writer in BEST_NOTES:
             note("primock57_text", "en", writer, style=style)
+
+    # Do notes miss less with more words, or when the model lists the facts before
+    # writing, checks them one by one afterwards, or is just asked to look again?
+    for review in ("", *REVIEWS):
+        note("primock57_text", "en", "bonsai_4b", style="soap_400", review=review)
 
     # 2. The same consultations translated: text only.
     for language, dataset in (("es", "primock57_es"), ("ar", "primock57_ar")):

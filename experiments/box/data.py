@@ -16,12 +16,14 @@ import os
 from pathlib import Path
 
 from scribe_eval.artifacts import (
+    Artifact,
     DiarizedTranscript,
     Note,
     Segment,
     Transcript,
     load_artifact,
 )
+from scribe_eval.datasets import omissionbench
 from scribe_eval.datasets.prepared import sample_directory, write_dataset, write_sample
 
 DATA = Path(os.getenv("SCRIBE_EVAL_DATA", "data"))
@@ -67,22 +69,33 @@ def translated(rows: Path, name: str, split: str) -> None:
     )
 
 
+def _write_texts(source: str, name: str, texts: dict[str, Transcript]) -> None:
+    """Write texts with the reference note and the facts of their consultation."""
+    stratum = {"primock57": "primock", "aci_bench": "aci"}[source]
+    facts = omissionbench.load_facts(stratum, DATA / "omissionbench", download=True)
+    for sample_id, text in texts.items():
+        reference = sample_directory(DATA / source, sample_id) / "note.json"
+        artifacts: list[Artifact] = [text, load_artifact(reference)]
+        if sample_id in facts:
+            artifacts.append(facts[sample_id])
+        write_sample(DATA / name, sample_id, artifacts, {})
+    _describe(name, json.loads((DATA / source / "dataset.json").read_text("utf-8")))
+
+
 def plain(source: str, name: str) -> None:
     """Drop speakers and audio."""
-    description = json.loads((DATA / source / "dataset.json").read_text("utf-8"))
+    texts = {}
     for sample in sorted((DATA / source / "samples").iterdir()):
         spoken = load_artifact(sample / "diarized_transcript.json")
         assert isinstance(spoken, DiarizedTranscript)
-        text = Transcript(tuple(Segment(segment.text) for segment in spoken.segments))
-        write_sample(
-            DATA / name, sample.name, [text, load_artifact(sample / "note.json")], {}
-        )
-    _describe(name, description)
+        turns = tuple(Segment(segment.text) for segment in spoken.segments)
+        texts[sample.name] = Transcript(turns)
+    _write_texts(source, name, texts)
 
 
 def heard(run: Path, source: str, name: str) -> None:
     """Use the text of a finished speech run, leaving out the samples that failed."""
-    description = json.loads((DATA / source / "dataset.json").read_text("utf-8"))
+    texts = {}
     predictions = run / "datasets" / source / "predictions.jsonl"
     for line in predictions.read_text("utf-8").splitlines():
         row = json.loads(line)
@@ -90,11 +103,9 @@ def heard(run: Path, source: str, name: str) -> None:
             print("left out", row["sample_id"], row["error"])
             continue
         text = load_artifact(run / row["run_directory"] / "transcript.json")
-        reference = sample_directory(DATA / source, row["sample_id"]) / "note.json"
-        write_sample(
-            DATA / name, row["sample_id"], [text, load_artifact(reference)], {}
-        )
-    _describe(name, description)
+        assert isinstance(text, Transcript)
+        texts[row["sample_id"]] = text
+    _write_texts(source, name, texts)
 
 
 def main() -> None:
