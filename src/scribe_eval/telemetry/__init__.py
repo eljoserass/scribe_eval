@@ -34,7 +34,7 @@ class ProcessUsage:
 
 @dataclass(frozen=True)
 class ModelUsage:
-    """Tokens and speed of one model call."""
+    """Tokens and speed of a phase's model calls, summed when there are several."""
 
     phase: str
     prompt_tokens: int | None = None

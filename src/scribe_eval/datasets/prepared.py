@@ -20,6 +20,7 @@ _ARTIFACT_FILES: dict[ArtifactKind, str] = {
     "transcript": "transcript.json",
     "diarized_transcript": "diarized_transcript.json",
     "note": "note.json",
+    "facts": "facts.json",
 }
 
 

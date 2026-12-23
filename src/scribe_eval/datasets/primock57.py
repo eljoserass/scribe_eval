@@ -10,7 +10,8 @@ from pathlib import Path
 
 import numpy as np
 
-from ..artifacts import DiarizedTranscript, Note, Segment
+from ..artifacts import Artifact, DiarizedTranscript, Facts, Note, Segment
+from . import omissionbench
 from .prepared import sample_directory, write_dataset, write_sample
 
 REPOSITORY = "babylonhealth/primock57"
@@ -136,8 +137,10 @@ def mix_channels(doctor: Path, patient: Path, output: Path) -> float:
     return length / _SAMPLE_RATE
 
 
-def _convert_consultation(sample_id: str, source: Path, output: Path) -> None:
-    """Write one consultation in the common format."""
+def _convert_consultation(
+    sample_id: str, source: Path, output: Path, facts: Facts | None
+) -> None:
+    """Write one consultation in the common format, with its facts if it has any."""
     segments = []
     for speaker in _SPEAKERS:
         path = source / "transcripts" / f"{sample_id}_{speaker}.TextGrid"
@@ -152,10 +155,16 @@ def _convert_consultation(sample_id: str, source: Path, output: Path) -> None:
         source / "audio" / f"{sample_id}_patient.wav",
         directory / "audio.wav",
     )
+    artifacts: list[Artifact] = [
+        DiarizedTranscript(tuple(segments)),
+        Note(raw_note["note"]),
+    ]
+    if facts is not None:
+        artifacts.append(facts)
     write_sample(
         output,
         sample_id,
-        [DiarizedTranscript(tuple(segments)), Note(raw_note["note"])],
+        artifacts,
         {
             "audio_seconds": audio_seconds,
             "presenting_complaint": raw_note["presenting_complaint"],
@@ -173,10 +182,15 @@ def prepare(
 ) -> None:
     """Download what is missing and convert consultations.
 
+    OmissionBench's fact sheets become each consultation's facts; 4 consultations
+    have none.
+
     Args:
         output: Prepared dataset directory.
-        source: Raw files, in the repository's layout. Defaults to `<output>/raw`,
-            where missing files are downloaded from a pinned commit.
+        source: Raw files, in the repository's layout, with OmissionBench's files
+            in `omissionbench/`. Defaults to `<output>/raw`, where missing files are
+            downloaded from pinned revisions. A local copy is never completed from
+            the network: without OmissionBench's files, samples get no facts.
         ids: Consultations to convert; all by default.
         limit: Keep only the first consultations.
 
@@ -193,10 +207,13 @@ def prepare(
     if limit is not None:
         selected = selected[:limit]
 
+    facts = omissionbench.load_facts(
+        "primock", source / "omissionbench", download=download
+    )
     for sample_id in selected:
         if download:
             _download_consultation(sample_id, source)
-        _convert_consultation(sample_id, source, output)
+        _convert_consultation(sample_id, source, output, facts.get(sample_id))
     write_dataset(
         output,
         name="primock57",

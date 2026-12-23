@@ -35,6 +35,28 @@ break interfaces.
   or `fraction`. The manifest records it.
 - `rouge_lsum`, ROUGE-Lsum on notes, only when an experiment names it. It is there to
   compare with ACI-BENCH's paper and joins no default group.
+- Facts as a dataset artifact, `facts.json`: what a consultation established, with
+  severity when graded, and wrong claims a note must not make.
+- PriMock57 gets OmissionBench's audited facts for 53 of 57 consultations, downloaded
+  by `prepare` at a pinned revision (CC BY 4.0).
+- `fact_coverage` and `transcript_fact_coverage`: a judge labels each fact stated,
+  partial, or absent, and every fact not stated is named, with a quote for partial
+  ones. Prompts adapt OmissionBench's three-way check (MIT).
+- Notes carry the pipeline's own review of them, `Note.review`: the facts it listed,
+  the ones it didn't find, the draft, and any error. Scribnic's is converted when its
+  version has one. Notes saved without it still load.
+- `note_review` metrics: how many facts the model listed and reported missing, whether
+  the review failed, and, with a judge, whether its list is complete and grounded, how
+  complete the draft was, and the precision and recall of its warnings.
+
+### Fixed
+
+- `[judge]` now requires `context_tokens`, the server's context. An answer whose
+  prompt reached it fails instead of scoring, since Ollama cuts longer prompts without
+  an error. The context is part of the cache key.
+- The judge checks an answer's required keys and labels before caching it, so a bad
+  answer fails once and the next try asks again. A reply with `null` content, usage,
+  or choices fails cleanly instead of crashing.
 
 ### Changed
 
