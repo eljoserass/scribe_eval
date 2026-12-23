@@ -34,6 +34,10 @@ one consultation of each experiment without touching the real queue.
 
 ## Read the results with care
 
+- Nemotron and Qwen3-ASR get the pieces of the live page, 4 to 10 seconds. Whisper gets
+  20 to 28, because it always processes 30: with short pieces Whisper small took 1.08
+  seconds per second of audio on the box. Ten consultations with short pieces show the
+  difference in errors.
 - ROUGE and similar measures compare words, not clinical truth. They miss a wrong dose.
 - PriMock57's notes are short and free-form, while the prompt asks for SOAP. Compare
   models with each other, not with published numbers.

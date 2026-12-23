@@ -24,6 +24,9 @@ SPEECH = {
     "qwen3_asr": "qwen3-asr-0.6b.q8_0",
     "whisper_turbo": "whisper-large-v3-turbo.q8_0",
 }
+# Whisper always processes 30 s, however short the piece. With the live page's pieces of
+# 4 to 10 s, Whisper small took 1.08 s per second of audio on the box: too slow to be live.
+LONG_PIECES = "min_piece_seconds = 20\nmax_piece_seconds = 28\n"
 # Only these two families read a text before the audio.
 PROMPTED = ("whisper_small", "qwen3_asr")
 CONTEXT = {
@@ -90,7 +93,12 @@ def experiment(
 
 
 def speech(
-    dataset: str, language: str, model: str, context: str = "", **options: object
+    dataset: str,
+    language: str,
+    model: str,
+    context: str = "",
+    live_pieces: bool = False,
+    **options: object,
 ) -> None:
     """Transcribe a dataset once; note experiments reuse the result."""
     text = {
@@ -99,6 +107,8 @@ def speech(
         "medicines": f"{CONTEXT[language]} {MEDICINES[language]}",
     }[context]
     name = f"{dataset}-speech-{model}" + (f"-{context}" if context else "")
+    if live_pieces:
+        name += "-live_pieces"
     workflow = f"""name = "speech"
 inputs = ["audio"]
 default_output = "transcript"
@@ -112,6 +122,8 @@ runtime = "transcribe_cpp"
 [steps.speech.model_settings]
 language = "{language}"
 """
+    if model.startswith("whisper") and not live_pieces:
+        workflow += LONG_PIECES
     if text:
         workflow += f'context = "{text}"\n'
     experiment(
@@ -191,6 +203,7 @@ def main() -> None:
             speech("primock57", "en", model, context)
     # Too slow for the box to use live: a few cases show what a larger model would gain.
     speech("primock57", "en", "whisper_turbo", limit=10)
+    speech("primock57", "en", "whisper_small", live_pieces=True, limit=10)
     # Does it help to know who speaks?
     for writer in BEST_NOTES:
         note("primock57", "en", writer, source="diarized_transcript")
