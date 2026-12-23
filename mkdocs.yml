@@ -1,0 +1,130 @@
+site_name: scribe_eval
+docs_dir: docs
+site_dir: site
+
+theme:
+  features:
+    - navigation.indexes
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+
+nav:
+  - Home: index.md
+  - Tutorials:
+      - tutorials/index.md
+      - Run your first evaluation: tutorials/first-evaluation.md
+  - How-to guides:
+      - how-to/index.md
+      - Set up a pipeline: how-to/set-up-a-pipeline.md
+      - Install optional extras: how-to/install-extras.md
+      - Prepare a dataset: how-to/prepare-a-dataset.md
+      - Use your own data: how-to/use-your-own-data.md
+      - Run an experiment: how-to/run-an-experiment.md
+      - Choose samples: how-to/choose-samples.md
+      - Choose and configure metrics: how-to/choose-metrics.md
+      - Use a judge: how-to/use-a-judge.md
+      - Measure each sample in isolation: how-to/isolate-samples.md
+      - Score a run later or rescore it: how-to/score-a-run.md
+      - Resume a run: how-to/resume-a-run.md
+      - Monitor runs: how-to/monitor-runs.md
+      - Compare runs: how-to/compare-runs.md
+      - Run on a server: how-to/run-on-a-server.md
+      - Reproduce published numbers: how-to/reproduce-published-numbers.md
+      - Add a dataset: how-to/add-a-dataset.md
+      - Add a pipeline: how-to/add-a-pipeline.md
+      - Add a metric: how-to/add-a-metric.md
+  - Reference:
+      - reference/index.md
+      - Command line: reference/cli.md
+      - Experiment file: reference/experiment-file.md
+      - Run output: reference/run-output.md
+      - Artifacts: reference/artifacts.md
+      - Telemetry contract: reference/telemetry.md
+      - Python API: reference/python-api.md
+      - Environment variables: reference/environment.md
+      - Datasets:
+          - reference/datasets/index.md
+          - Smoke (`smoke`): reference/datasets/smoke.md
+          - PriMock57 (`primock57`): reference/datasets/primock57.md
+          - TEME-v1 (`teme`): reference/datasets/teme.md
+      - Pipelines:
+          - reference/pipelines/index.md
+          - Scribnic (`scribnic`): reference/pipelines/scribnic.md
+          - Berta AI Scribe (`berta`): reference/pipelines/berta.md
+      - Metrics:
+          - reference/metrics/index.md
+          - Transcription:
+              - WER and CER: reference/metrics/wer-cer.md
+              - Clinical BERTScore: reference/metrics/clinical-bertscore.md
+          - Diarization:
+              - Diarization error rate (DER): reference/metrics/der.md
+              - Jaccard error rate (JER): reference/metrics/jer.md
+          - Note format:
+              - Note words: reference/metrics/note-words.md
+              - Flesch reading ease: reference/metrics/flesch-reading-ease.md
+              - Compression ratio: reference/metrics/compression-ratio.md
+          - Overlap with a reference:
+              - ROUGE: reference/metrics/rouge.md
+              - BLEU: reference/metrics/bleu.md
+              - METEOR: reference/metrics/meteor.md
+              - Levenshtein distance: reference/metrics/levenshtein.md
+          - Note semantics:
+              - BERTScore: reference/metrics/bertscore.md
+              - BLEURT: reference/metrics/bleurt.md
+              - NegBLEURT: reference/metrics/negbleurt.md
+          - Judge-based:
+              - LINK and CORRECT: reference/metrics/link-correct.md
+              - Grounding: reference/metrics/grounding.md
+          - Resources:
+              - Elapsed seconds: reference/metrics/elapsed-seconds.md
+              - Real-time factor: reference/metrics/real-time-factor.md
+              - Phase real-time factor: reference/metrics/phase-real-time-factor.md
+              - Peak memory: reference/metrics/peak-memory.md
+              - Phase seconds: reference/metrics/phase-seconds.md
+              - Process peak memory: reference/metrics/process-memory.md
+              - Process CPU cores: reference/metrics/process-cpu.md
+              - Model throughput: reference/metrics/throughput.md
+              - Token counts: reference/metrics/tokens.md
+          - Open pull requests:
+              - Sequence repetition: reference/metrics/seq-rep.md
+              - Repeated lines: reference/metrics/repeated-lines.md
+              - ROUGE precision and recall: reference/metrics/rouge-precision-recall.md
+              - Long-note scoring: reference/metrics/long-text.md
+          - Planned:
+              - Highlight recall: reference/metrics/highlight-recall.md
+              - Omissions: reference/metrics/omissions.md
+              - Two-phase fact protocol: reference/metrics/fact-protocol.md
+              - MEDCON: reference/metrics/medcon.md
+              - Affirmed and negated concept F1: reference/metrics/concept-f1-polarity.md
+              - Errors weighted by clinical severity: reference/metrics/severity-weighted-errors.md
+              - Template adherence: reference/metrics/template-adherence.md
+              - Extractiveness: reference/metrics/extractiveness.md
+              - Medical term errors: reference/metrics/medical-term-errors.md
+              - Calibration: reference/metrics/calibration.md
+              - Streaming latency and stability: reference/metrics/streaming.md
+              - Audio quality: reference/metrics/audio-quality.md
+              - ADS judge dimensions: reference/metrics/ads-judge.md
+              - Exact clinical values: reference/metrics/exact-clinical-values.md
+  - Explanation:
+      - explanation/index.md
+      - Evaluation design and the ADS framework: explanation/evaluation-design.md
+      - How the harness works: explanation/how-the-harness-works.md
+      - Reference notes and clinician disagreement: explanation/reference-notes.md
+      - LLM judges: explanation/llm-judges.md
+      - Transcription errors and note errors: explanation/transcription-vs-note-errors.md
+      - Measuring resources: explanation/measuring-resources.md
+      - Normalization and aggregation: explanation/normalization-and-aggregation.md
+      - Languages: explanation/languages.md
+  - To migrate:
+      - Architecture: architecture.md
+      - Datasets: datasets.md
+      - Evaluation notes: evaluation_notes.md
+      - Metrics: metrics.md
+      - Adding a pipeline: pipelines.md
+      - Roadmap: roadmap.md
