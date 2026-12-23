@@ -242,6 +242,7 @@ src/scribe_eval/
     ├── link_correct.py
     ├── grounding.py  # note facts against the transcript
     ├── facts.py      # dataset facts against a note or transcript
+    ├── note_review.py  # a pipeline's own review of its note
     ├── resources.py
     ├── text.py       # normalization
     ├── whisper_normalizers/  # Whisper's, verbatim, MIT

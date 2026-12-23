@@ -27,6 +27,12 @@ metric or a whole group. Nothing here measures clinical safety yet.
 | `note_grounding` | `grounding` | `note` | `transcript` | Mean, pooled |
 | `facts` | `fact_coverage` | `note` | `facts` | Mean, pooled, by severity, share missing a critical fact |
 | `facts` | `transcript_fact_coverage` | `transcript` | `facts` | As above |
+| `note_review` | `listed_facts` | `note` | — | Mean, total |
+| `note_review` | `reported_missing` | `note` | — | Mean, total, share of listed |
+| `note_review` | `review_failed` | `note` | — | Mean, total |
+| `note_review` | `listed_fact_coverage`, `draft_fact_coverage` | `note` | `facts` | As `fact_coverage` |
+| `note_review` | `listed_fact_grounding` | `note` | `transcript` | Mean, pooled |
+| `note_review` | `missing_fact_precision`, `missing_fact_recall` | `note` | — | Mean, pooled, pooled counting only absent facts |
 | `resources` | `elapsed_seconds` | — | — | Mean, p95 |
 | `resources` | `real_time_factor` | — | `audio` | Global |
 | `resources` | `peak_rss_bytes` | — | — | Max |
@@ -102,6 +108,9 @@ their 0.33, so it isn't comparable across implementations.
   a pipeline doesn't report them. Memory is sampled RSS of the pipeline's processes,
   not the whole machine, and may double count shared pages. For Scribnic that includes
   the client, about 0.12 GB. Model loading is in `startup.jsonl`, not here.
+- **A reviewed note is one phase.** When a note step makes several calls, its seconds
+  and tokens are their sums, and its speeds come from the sums. `prompt_tokens` counts
+  the transcript once per call that includes it, even where the server reused it.
 - **Peak memory and order.** Unless `isolate_samples = true`, a sample inherits what
   earlier ones left, so peaks mix consultation length with order. The report's RAM
   start and end columns show what stayed.
@@ -253,6 +262,68 @@ clinicians, and whether 40 facts per call changes three-way answers. Asked twice
 18 notes of 3 PriMock57 consultations, in English and Spanish, Opus changed 28 of 678
 answers (4%). Haiku, asked twice about 2 notes, changed 16 of 69. For the binary check of version 1, asking about one fact
 per call changed 2 of 20 answers, and repeating the grouped call changed none.
+
+## Note review
+
+Some workflows review their own note: the model lists the facts of the consultation,
+looks for each one in its draft, and adds or reports the ones it doesn't find. These
+metrics tell which part of that works. They read `Note.review`, which today only
+Scribnic fills in.
+
+| Question | Metric | Judge |
+| --- | --- | --- |
+| How many facts did the model list? | `listed_facts` | No |
+| How many did it say were missing? | `reported_missing` | No |
+| Did the review break, leaving the draft as the note? | `review_failed` | No |
+| Does its list hold the dataset's facts? | `listed_fact_coverage` | Yes |
+| Did the transcript say what it listed? | `listed_fact_grounding` | Yes |
+| How complete was the note before the review? | `draft_fact_coverage` | Yes |
+| When it says a fact is missing, is it? | `missing_fact_precision` | Yes |
+| Of the listed facts really missing, how many did it report? | `missing_fact_recall` | Yes |
+
+Example: the model lists 30 facts and reports 4. The judge finds that the draft lacks
+6 of the 30, and that 3 of those were reported. Precision is 3/4 and recall 3/6. A
+doctor shown those 4 warnings would read one for nothing and not hear of 3 facts.
+
+- **What the review changed** is `fact_coverage` minus `draft_fact_coverage`, over the
+  same notes and with the same `facts_per_call`. Read it with `grounding` and
+  `note_words`: a review can also add invented facts, or just length.
+- **Really missing** means the draft states the fact only in part or not at all, as
+  the judge labels it for `fact_coverage`. `pooled_absent_only` is the same share when
+  a partly stated fact doesn't count as missing.
+- **Precision and recall are two metrics** because a note can have one and not the
+  other. With nothing reported there is no precision, so that note gets no
+  `missing_fact_precision`; if the draft did lack facts, its `missing_fact_recall` is
+  0. A draft that lacks none has no recall. Their `n` can differ, so read both.
+  They ask the same questions about every listed fact, and the judge's cache answers
+  the second one for free. The details of each row hold both shares when they exist,
+  the `wrong_warnings`, and the `unreported_facts`.
+- **Recall stops at the list.** A fact the model never listed can't be reported, and
+  neither share sees it. `listed_fact_coverage` does.
+- **A right warning can be about an invented fact,** since an invented fact is missing
+  from the draft too. `listed_fact_grounding` tells how often the list invents.
+- **Aggregates:** `mean` weighs each note equally; `pooled` weighs each fact;
+  `reported` and `missing` are the facts `pooled` divides by. For the counts, `total`
+  adds up all notes, the `mean` of `review_failed` is the share that failed, and
+  `share_of_listed` is every reported fact over every listed one.
+- **Who gets a score.** A note without a review gets none, so asking for the group on
+  a workflow that doesn't review is harmless. `revise` lists no facts, only `check`
+  reports missing ones, and `facts_first` has no draft. An empty list from a review that finished is a real
+  answer: 0 listed, 0 coverage. A review that broke before giving its list, or before
+  finishing its check, gets no score there instead of a 0, and shows in
+  `review_failed`.
+- **What the group needs.** A `[judge]`, and a dataset with facts and transcripts.
+  Without them, name the metrics that can run: the three counts need neither.
+- **Settings.** All but `listed_fact_grounding` and the counts take `facts_per_call`.
+  Prompts are those of [fact coverage](#fact-coverage) and [grounding](#grounding),
+  unchanged. The list is judged as if it were a note, with one fact per line.
+- **The judge is a model, and so is the source of the facts.** Results change with the
+  judge. The dataset's facts were written by a model and audited by models, with one
+  physician reviewing samples (see [datasets](datasets.md#facts-from-omissionbench)).
+  Nothing here is agreement with a clinician.
+- **Not checked.** The judge has not been tried on lists of facts, nor on facts a
+  small model wrote; the checks above are on notes and transcripts with the
+  dataset's facts. Only unit tests with a scripted judge cover these metrics.
 
 ## Model metrics
 

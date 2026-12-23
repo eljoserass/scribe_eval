@@ -29,6 +29,12 @@ break interfaces.
 - `fact_coverage` and `transcript_fact_coverage`: a judge labels each fact stated,
   partial, or absent, and every fact not stated is named, with a quote for partial
   ones. Prompts adapt OmissionBench's three-way check (MIT).
+- Notes carry the pipeline's own review of them, `Note.review`: the facts it listed,
+  the ones it didn't find, the draft, and any error. Scribnic's is converted when its
+  version has one. Notes saved without it still load.
+- `note_review` metrics: how many facts the model listed and reported missing, whether
+  the review failed, and, with a judge, whether its list is complete and grounded, how
+  complete the draft was, and the precision and recall of its warnings.
 
 ### Fixed
 
