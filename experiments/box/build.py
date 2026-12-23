@@ -201,7 +201,7 @@ def main() -> None:
             note(f"primock57_{model}", "en", writer, needs=f"primock57-speech-{model}")
     for context in ("context", "medicines"):
         for model in PROMPTED:
-            speech("primock57", "en", model, context)
+            speech("primock57", "en", model, context, limit=20)
     # Too slow for the box to use live: a few cases show what a larger model would gain.
     speech("primock57", "en", "whisper_turbo", limit=10)
     speech("primock57", "en", "whisper_small", live_pieces=True, limit=10)
