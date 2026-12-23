@@ -15,7 +15,7 @@ _EXPERIMENT_KEYS = {
     "judge",
     "metric_settings",
 }
-_JUDGE_KEYS = {"base_url", "model", "allow_remote", "options"}
+_JUDGE_KEYS = {"base_url", "model", "allow_remote", "options", "context_tokens"}
 _DATASET_KEYS = {
     "name",
     "split",
@@ -113,11 +113,17 @@ def _judge_config(data: dict | None) -> JudgeConfig | None:
     if data is None:
         return None
     _check_keys(data, _JUDGE_KEYS, "judge")
+    if not isinstance(data.get("context_tokens"), int):
+        raise ValueError(
+            "[judge] needs context_tokens, the server's context in tokens: a server "
+            "may cut a longer prompt without saying so."
+        )
     return JudgeConfig(
         data["base_url"],
         data["model"],
         data.get("allow_remote", False),
         data.get("options", {}),
+        data.get("context_tokens"),
     )
 
 

@@ -17,8 +17,16 @@ data/primock57/
     ├── audio.wav        # PCM16, mono, 16 kHz
     ├── diarized_transcript.json
     ├── note.json
+    ├── facts.json       # optional: what the consultation established
     └── metadata.json
 ```
+
+`facts.json` lists facts from a published answer key, never from a model run here.
+Each fact has an `id`, its `text`, a `severity` (`critical`, `supporting`,
+`peripheral`, or none when ungraded), `must_say` (false for a wrong claim a note
+must not make), and the transcript `evidence` when the source gives it. The list
+records its language, source, revision, and license. `fact_coverage` reads it; see
+[metrics](metrics.md#fact-coverage).
 
 ## Status
 
@@ -68,6 +76,7 @@ The converter:
   `<INAUDIBLE_SPEECH/>` markers: 1,132, 1,359, and 814 of them. The last one is missing
   from the dataset's documentation.
 - Uses a single `all` split, since there are no official ones.
+- Adds OmissionBench's facts to 53 consultations; see below.
 
 Limits:
 
@@ -79,6 +88,44 @@ Limits:
 `human_eval_data` is the hidden gem: 5 evaluators on notes from 10 models, with
 post-editing time and incorrect statements and omissions marked critical or not. It
 can show whether a metric tracks human judgment, without running a model.
+
+### Facts, from OmissionBench
+
+[OmissionBench](https://huggingface.co/datasets/ComposoAI/OmissionBench) (CC BY 4.0)
+built a fact sheet for each consultation from the transcript alone, then had three
+model critics audit it. It is the answer key behind its
+[paper](https://arxiv.org/abs/2608.31016) on judges and omissions. `prepare` downloads
+two files at revision `d49793e`, checks their SHA-256, and keeps them in
+`raw/omissionbench/`. A local copy given with `--source` needs them in
+`<source>/omissionbench/`; without them, samples get no facts.
+
+- **Which sheet.** `primock.json` and `primock_core.json` hold the same facts. The
+  core view only adds a core or contextual label to each required fact, so it is
+  the one read. Contextual facts are kept and labelled in `attributes.scope`.
+- **What becomes a fact.** Every required fact (`mc-<n>`); every omission trap the
+  benchmark builds pairs from (`trap-<n>`); and every wrong claim (`not-<n>`,
+  `must_say: false`). A trap's text is the trap followed by its correct handling, as
+  the benchmark's severity file writes it. The handling alone often names nothing,
+  like "Record both safety-net triggers explicitly"; joined, all 123 PriMock57 traps
+  name something to check. The 40 with generic handling were read to confirm it, so
+  none is left out.
+- **Severity is sparse.** The benchmark grades its traps, and a subset of required
+  facts with a two-grader rubric. Of 2,008 facts a note should state, 124 are
+  critical, 255 supporting, 41 peripheral, and 1,588 ungraded. That is 2.3 critical
+  facts per consultation, from 0 to 5. Where a trap has both grades, the rubric's
+  wins; they disagree on some.
+- **Coverage.** 53 of 57 consultations. `day1_consultation02`, `day1_consultation15`,
+  `day2_consultation02`, and `day4_consultation01` lost their sheets at the
+  benchmark's quality gate.
+- **Model-made.** Sheets, traps, and grades are model outputs checked by other models,
+  with one physician author's review of samples. Not clinician ground truth.
+- **ACI-Bench.** The same module reads `aci_core.json` for 45 ACI-Bench encounters,
+  keyed by IDs like `D2N072`, for a converter to attach.
+
+Attribution, as the benchmark asks: PriMock57, Babylon Health, licensed under CC BY
+4.0, github.com/babylonhealth/primock57. Changes made: transcripts normalised; the
+clinician reference notes were audited against their own transcripts and repaired;
+single-error variants were generated from the repaired notes.
 
 ## TEME-v1
 

@@ -82,7 +82,7 @@ _VERDICT_PROMPTS = {
 }
 
 
-def _transcript_text(sample: Sample) -> str:
+def transcript_text(sample: Sample) -> str:
     """Render the reference transcript, with speakers when the dataset has them.
 
     Speakers matter here: a symptom the doctor asks about is not one the patient has.
@@ -104,14 +104,15 @@ def _extract(judge: Asker, note: str, language: str) -> list[str]:
     return [fact.strip() for fact in facts if fact.strip()]
 
 
-def _count_supported(
+def judge_support(
     judge: Asker, facts: Sequence[str], transcript: str, language: str
-) -> int:
-    """Ask about each fact against the whole transcript, one call each."""
-    supported = 0
+) -> list[bool]:
+    """Tell whether the transcript supports each fact, with one call per fact."""
+    supported = []
     for fact in facts:
         prompt = _VERDICT_PROMPTS[language].format(transcript=transcript, fact=fact)
-        supported += judge.ask(prompt, _VERDICT_SCHEMA)["supported"] == "YES"
+        answer = judge.ask(prompt, _VERDICT_SCHEMA)
+        supported.append(answer["supported"] == "YES")
     return supported
 
 
@@ -148,8 +149,8 @@ class Grounding:
         facts = _extract(self.judge, prediction.artifacts["note"].text, language)
         if not facts:
             return None
-        transcript = _transcript_text(sample)
-        supported = _count_supported(self.judge, facts, transcript, language)
+        transcript = transcript_text(sample)
+        supported = sum(judge_support(self.judge, facts, transcript, language))
         details = {"supported": float(supported), "facts": float(len(facts))}
         return Score(self.name, supported / len(facts), details)
 

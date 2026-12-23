@@ -50,7 +50,11 @@ def _phase_names(result: RunResult) -> dict[str, str]:
 
 
 def _phases(result: RunResult) -> tuple[Phase, ...]:
-    """Convert steps, splitting a llama.cpp call into prefill and generation."""
+    """Convert steps, splitting llama.cpp's time into prefill and generation.
+
+    A note step with a review makes several calls. Its `timings` already hold their
+    sums, so it stays one phase; the `passes` list only breaks the same time down.
+    """
     names = _phase_names(result)
     phases = []
     for step in result.steps:
@@ -68,7 +72,11 @@ def _phases(result: RunResult) -> tuple[Phase, ...]:
 
 
 def _models(result: RunResult) -> tuple[ModelUsage, ...]:
-    """Collect tokens and speed from the steps that report them."""
+    """Collect tokens and speed from the steps that report them.
+
+    For a note step with a review these are sums over its passes, with the speeds
+    recomputed from the sums. Adding `passes` would count every token twice.
+    """
     names = _phase_names(result)
     models = []
     for step in result.steps:
