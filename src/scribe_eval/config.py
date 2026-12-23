@@ -25,7 +25,10 @@ _DATASET_KEYS = {
     "fraction",
     "ids",
     "seed",
+    "where",
 }
+# A value that `where` can require of a sample's metadata.
+MetadataValue = str | int | float | bool
 
 
 @dataclass(frozen=True)
@@ -40,6 +43,7 @@ class DatasetEntry:
     fraction: float | None = None
     ids: tuple[str, ...] | None = None
     seed: int = 42
+    where: dict[str, MetadataValue] | None = None
 
 
 @dataclass(frozen=True)
@@ -75,6 +79,9 @@ def _dataset_entry(data: dict) -> DatasetEntry:
     if limit is not None and limit < 1:
         raise ValueError("limit must be at least 1.")
     ids = data.get("ids")
+    where = data.get("where")
+    if where is not None:
+        _check_where(where)
     return DatasetEntry(
         name=data["name"],
         split=data["split"],
@@ -84,7 +91,21 @@ def _dataset_entry(data: dict) -> DatasetEntry:
         fraction=fraction,
         ids=tuple(ids) if ids is not None else None,
         seed=data.get("seed", 42),
+        where=where,
     )
+
+
+def _check_where(where: object) -> None:
+    """Accept a non-empty table of plain values, which samples must equal.
+
+    Raises:
+        ValueError: If `where` isn't a table, is empty, or holds a list or table.
+    """
+    if not isinstance(where, dict) or not where:
+        raise ValueError('where must be a table such as { subset = "aci" }.')
+    for name, value in where.items():
+        if not isinstance(value, MetadataValue):
+            raise ValueError(f"where.{name} must be a string, number, or boolean.")
 
 
 def _judge_config(data: dict | None) -> JudgeConfig | None:

@@ -136,6 +136,7 @@ def _manifest(
                 "language": plan.dataset.language,
                 "license": plan.dataset.license,
                 "split": plan.entry.split,
+                "where": plan.entry.where,
                 "input": plan.entry.input,
                 "sample_ids": list(plan.sample_ids),
                 **_metric_record(plan),

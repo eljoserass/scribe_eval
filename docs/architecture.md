@@ -52,6 +52,11 @@ metrics = ["transcription", "note_format", "resources"]  # metrics or groups
 way, and that changes what can be measured. The TOML keeps the intent (`limit`).
 `manifest.json` keeps the resolved IDs, so a resume uses the same samples.
 
+`where = { field = "value" }` keeps the samples whose `metadata.json` has those
+values; equality only. Selection goes in this order: the split, then `where`, then
+`ids`, `limit`, or `fraction`. A field no sample has, or a filter that keeps nothing,
+fails validation with the fields or values that exist.
+
 ## Data structures
 
 `artifacts.py` defines `AudioFile`, `Transcript`, `DiarizedTranscript`, `Note`, and
@@ -203,7 +208,7 @@ src/scribe_eval/
 ├── artifacts.py      # audio, transcripts, notes, facts
 ├── types.py          # Sample, Prediction, Requires, Score, Metric
 ├── config.py         # TOML → ExperimentConfig
-├── selection.py      # split, limit, fraction, ids → sample IDs
+├── selection.py      # split, where, limit, fraction, ids → sample IDs
 ├── validation.py     # checks before loading models
 ├── inference.py      # first phase
 ├── scoring.py        # second phase

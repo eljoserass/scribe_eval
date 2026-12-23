@@ -1,8 +1,9 @@
 # Datasets
 
 Reviewed in November 2026. PriMock57 figures were measured from its repository;
-TEME-v1 figures from an inspection of its ZIP in October 2026. The rest comes from
-each dataset's page, schema, or paper. Check licenses at the source before publishing.
+TEME-v1 figures from an inspection of its ZIP in October 2026; ACI-BENCH figures from
+its files in December 2026. The rest comes from each dataset's page, schema, or paper.
+Check licenses at the source before publishing.
 
 ## Common format
 
@@ -29,14 +30,14 @@ records its language, source, revision, and license. `fact_coverage` reads it; s
 
 ## Status
 
-Smoke, PriMock57, and TEME-v1 are integrated.
+Smoke, PriMock57, TEME-v1, and ACI-BENCH are integrated.
 
 | Dataset | Use | Artifacts | Size | Language | License |
 | --- | --- | --- | --- | --- | --- |
 | Smoke | Test the plumbing | Audio, transcript, fixture note | 1 | es | CC BY 4.0 |
 | [PriMock57](https://github.com/babylonhealth/primock57) | End-to-end evaluation | Audio, transcript, note, human evaluation | 57 | en | CC BY 4.0 |
 | [TEME-v1](https://zenodo.org/records/17280661) | The Spanish option: ASR, reference-free notes | TTS audio, transcript | 90 | es | CC BY 4.0 |
-| [ACI-BENCH](https://github.com/wyim/aci-bench) | Transcript to note, official splits | Transcript, note | 207 | en | CC BY 4.0 |
+| [ACI-BENCH](https://github.com/wyim/aci-bench) | Transcript to note, official splits | Transcript with speakers, note | 207 | en | CC BY 4.0 |
 | [MTS-Dialog](https://github.com/abachaa/MTS-Dialog) | Note sections, metric correlation | Short dialogue, note section | 1,701 | en | CC BY 4.0 |
 | [CliniKnote](https://arxiv.org/html/2408.14568v2) | Long notes, negation | Transcript, note, entities | 1,200; 20 public | en | Unconfirmed |
 | [Afrispeech-Dialog](https://huggingface.co/datasets/intronhealth/afrispeech-dialog) | ASR with accents | Audio, transcript | 49 per its table; 20 medical | en | CC BY-NC-SA 4.0 |
@@ -158,9 +159,138 @@ k = 0.4, and terms taken from the dataset.
 
 ## ACI-BENCH
 
-Full conversations and notes with MEDIQA splits: train 67, valid 20, three tests of
-40. Notes also come by section. No audio in the repository. Some subsets keep swapped
-speaker tags on purpose, so speakers aren't a perfect reference.
+The common benchmark for turning a visit into a note, and the only scribe task in
+MedHELM. 207 role-played visits, each with a transcript and a full note in sections
+such as `CHIEF COMPLAINT` and `ASSESSMENT AND PLAN`. No audio. Yim et al.,
+[Scientific Data 2023](https://doi.org/10.1038/s41597-023-02487-3). CC BY 4.0, stated
+in the repository's README; GitHub detects no license file.
+
+`scribe-eval prepare aci_bench` downloads 15 CSVs, about 3 MB, from commit `e75b383`,
+the one MedHELM pins. Samples are named after their MEDIQA encounter IDs, `D2N001` to
+`D2N207`, as in the published predictions. An experiment names a split and a text
+input; asking for `audio` fails validation before any model loads. Scribnic's
+`whisper_bonsai` workflow takes `transcript` but not `diarized_transcript`.
+
+```toml
+[[datasets]]
+name = "aci_bench"
+split = "test1"
+input = "transcript"
+metrics = ["note_reference"]
+```
+
+| Split | Encounters | virtassist | virtscribe | aci |
+| --- | ---: | ---: | ---: | ---: |
+| `train` | 67 | 20 | 12 | 35 |
+| `valid` | 20 | 5 | 4 | 11 |
+| `test1` | 40 | 10 | 8 | 22 |
+| `test2` | 40 | 10 | 8 | 22 |
+| `test3` | 40 | 10 | 8 | 22 |
+
+These counts, and the mean turns and tokens per split, match the paper's Table 3.
+`test1` and `test2` are MEDIQA-Chat 2023 tasks B and C; `test3` is MEDIQA-Sum 2023.
+Each sample's `metadata.json` has its `subset`, so results can be grouped:
+
+- `virtassist`: the doctor also talks to a voice assistant ("hey dragon, show me the
+  labs"). Human transcript.
+- `virtscribe`: the doctor dictates to a scribe before and after the visit. Human
+  transcript.
+- `aci`: plain conversation. ASR transcript, lowercase, with almost no punctuation.
+
+**Speakers.** A line such as `[doctor] hi , martha .` becomes a turn by `doctor`. The
+tags are `doctor`, `patient`, and `patient_guest`. 13 lines in 9 visits have no tag;
+most continue the doctor's turn but not all, so they stay unattributed. Three bare
+tags with no words and 14 blank lines are dropped.
+
+**Swapped speakers.** The README at the pinned commit says nothing about tags. The
+current one, from January 2026, says some subsets have swapped tags that come from ASR
+and were "intentionally left uncorrected". It links an LLM review,
+[mkieffer1107/aci-bench_upload](https://github.com/mkieffer1107/aci-bench_upload/tree/main/corrections)
+at commit `804df6c`, where GPT-5 mini, Grok 4.1 Fast, and Gemini 3 Flash read every
+transcript. Each sample's `speaker_tags` says how many flagged it: `ok` for none,
+`doubtful` for one, `suspect` for two or three. Only visit IDs and counts are kept
+from that review, in `datasets/assets/aci_bench_speaker_review.json`.
+
+| Split | `ok` | `doubtful` | `suspect` |
+| --- | ---: | ---: | ---: |
+| `train` | 53 | 5 | 9 |
+| `valid` | 16 | 0 | 4 |
+| `test1` | 31 | 1 | 8 |
+| `test2` | 35 | 2 | 3 |
+| `test3` | 32 | 4 | 4 |
+| All | 167 | 12 | 28 |
+
+The labels come from language models; only two visits were read by hand, `D2N034`
+and `D2N114`, and both are swapped: the "patient" reads the appointment notes and the
+"doctor" describes the symptoms. 27 of the 28 suspect visits are in `aci`, where the
+doctor says 63% of the words, against 74% in the 78 `aci` visits no model flags. The
+`grounding` metric shows these tags to its judge. To keep only visits with good tags:
+
+```toml
+[[datasets]]
+name = "aci_bench"
+split = "test1"
+input = "transcript"
+where = { speaker_tags = "ok" }
+metrics = ["note_reference"]
+```
+
+Repairing the tags is [issue #80](https://github.com/eljoserass/scribe_eval/issues/80).
+
+**Which transcript.** The default is the one in the challenge files, because
+MEDIQA-Chat, the paper's tables, and MedHELM all use it. For `aci` that is
+uncorrected ASR. In `valid` and the tests, all 77 `aci` visits equal the repository's
+`_asr` files; `train` has no such file, so its ASR is inferred from the paper and from
+the same pattern. The repository also has human-corrected ASR. It differs in 17 of the
+112 `aci` visits, by one to six edits, and some change a fact the note states: in
+`D2N036` the transcript says "my right wrist" and the note "left wrist"; in `D2N150`
+"meloxicam fifty milligrams" and "15 mg"; in `D2N157` an A1c of "sixty" and 16. A
+scribe that copies these faithfully loses points against the note. Each `aci` sample
+lists the edits in `asr_corrections`, as in `[{"asr": "right", "corrected": "left"}]`,
+empty for the other 95. The corrected transcripts themselves aren't converted.
+
+**Matching the paper's ROUGE.** The 61 published prediction files that match a row
+of the paper's Tables 6, 16, and 21 reproduce its ROUGE-1, ROUGE-2, and ROUGE-L to
+within 0.005 points, with `rouge_1`, `rouge_2`, and `rouge_lsum`. Two rows of Table 6
+have no file. These are full-note scores: each generated note against the whole
+reference note, averaged per visit. Rows marked "Division" generate each section
+separately and join them, but are still scored on the full note.
+
+The paper's ROUGE-L is rouge-score's `rougeLsum`: the authors' notebook,
+`evaluation/manuscript_table.ipynb`, fills that column from it. `rouge_l` here is
+`rougeL`, over each note as one sequence. It comes out 6.9 to 19.5 points lower on
+those files and equals the authors' own `rougeL` where their `results/` folder still
+matches the paper. `rouge_lsum` exists only for this comparison, since it rewards
+line breaks: the same GPT-4 notes score 45.97 as published and 42.56 with line breaks
+removed. To repeat the checks on a clone of the repository:
+
+```sh
+ACI_BENCH_CHECKOUT=/path/to/aci-bench uv run python -m unittest tests.test_aci_bench_published
+```
+
+**Compared with PriMock57.** Measured from both datasets' files the same way. A turn is
+a run of lines by one speaker. A word is a run of letters or digits, with ACI-BENCH's
+split contractions (`do n't`, `gon na`) joined first. The doctor and patient rows are
+approximate for ACI-BENCH, because of the swapped tags above.
+
+| Measure | PriMock57 | ACI-BENCH |
+| --- | ---: | ---: |
+| Visits | 57 | 207 |
+| Turns per visit, mean | 94 | 54 |
+| Words per visit, mean | 1,497 | 1,133 |
+| Words per doctor turn, mean (median) | 19.2 (13) | 29.9 (16) |
+| Words per patient turn, mean (median) | 12.7 (6) | 11.6 (6) |
+| Doctor's share of the words | 62% | 72% |
+| Note words, mean | 137 | 428 |
+
+ACI-BENCH visits have fewer turns, and its doctors talk in longer turns and say more
+of the words: 23.5, 27.0, and 34.7 words per doctor turn in `virtassist`,
+`virtscribe`, and `aci`. Patients talk alike in both datasets. ACI-BENCH notes are
+three times longer and written in full sections, where PriMock57 notes are short
+shorthand. Turn counts are the least comparable measure. PriMock57 has one channel per
+speaker, and 41% of its turns start while the other person is still talking. Those
+are not mostly backchannel: their median is 11 words, against 10 for all turns, and
+15% have two words or fewer. ACI-BENCH has one speaker per line and no overlap.
 
 ### MEDIQA-Chat 2023
 
@@ -176,10 +306,10 @@ official scorer, `scripts/evaluate_summarization.py`. Read at commit `1e90724`:
   subjective, objective exam, objective results, and assessment and plan. Each cohort
   is averaged on its own.
 
-Matching published numbers needs the DeBERTa model in `bertscore`, ROUGE-Lsum, and
-scores per division. The repository has no license, so the section tagger would be
-downloaded at a pinned commit, as LINK and CORRECT do with ADS_evaluation. Tracked in
-issue #10.
+Matching all its published numbers needs the DeBERTa model in `bertscore`,
+ROUGE-Lsum, and scores per division; ROUGE-1 and ROUGE-2 already match. The repository
+has no license, so the section tagger would be downloaded at a pinned commit, as LINK
+and CORRECT do with ADS_evaluation.
 
 ## MTS-Dialog
 

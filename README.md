@@ -2,7 +2,7 @@
 
 An evaluation harness for clinical scribes. It runs a scribe over datasets, scores
 what comes out, and keeps every run resumable. Any scribe can plug in by implementing
-one interface; [Scribnic](../scribnic) and
+one interface; [Scribnic](https://github.com/eljoserass/scribnic) and
 [Berta AI Scribe](https://github.com/phairlab/berta-ai-scribe) are built in.
 
 A digital scribe listens to a consultation and drafts a note, usually SOAP, that a

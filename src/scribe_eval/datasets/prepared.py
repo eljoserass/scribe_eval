@@ -1,6 +1,7 @@
 """Read and write the common on-disk dataset format."""
 
 import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -42,10 +43,33 @@ def write_sample(
 
 
 def write_dataset(
-    root: Path, *, name: str, version: str, language: str, license: str, source: str
+    root: Path,
+    *,
+    name: str,
+    version: str,
+    language: str,
+    license: str,
+    source: str,
+    splits: Mapping[str, Sequence[str]] | None = None,
 ) -> None:
-    """Describe a dataset from the samples on disk, in a single `all` split."""
+    """Describe a dataset from the samples on disk.
+
+    Args:
+        root: Prepared dataset directory.
+        name: Dataset name.
+        version: Source version, such as a pinned commit.
+        language: Language code of the consultations.
+        license: License of the source data.
+        source: Where the raw data comes from.
+        splits: Official sample IDs by split. Each split keeps only the samples on
+            disk, and a split with none is left out, so converting a few samples
+            still gives a valid description. Defaults to one `all` split.
+
+    Raises:
+        ValueError: If a sample on disk belongs to none of `splits`.
+    """
     samples = sorted(path for path in (root / "samples").iterdir() if path.is_dir())
+    described = _described_splits([sample.name for sample in samples], splits)
     provides = set()
     for sample in samples:
         if (sample / "audio.wav").exists():
@@ -64,9 +88,32 @@ def write_dataset(
             "license": license,
             "source": source,
             "provides": sorted(provides),
-            "splits": {"all": [sample.name for sample in samples]},
+            "splits": described,
         },
     )
+
+
+def _described_splits(
+    on_disk: list[str], splits: Mapping[str, Sequence[str]] | None
+) -> dict[str, list[str]]:
+    """Restrict official splits to the samples on disk, dropping empty ones.
+
+    Raises:
+        ValueError: If a sample on disk belongs to no split.
+    """
+    if splits is None:
+        return {"all": on_disk}
+    present = set(on_disk)
+    described = {}
+    for split, ids in splits.items():
+        kept = [sample_id for sample_id in ids if sample_id in present]
+        if kept:
+            described[split] = kept
+    listed = {sample_id for ids in described.values() for sample_id in ids}
+    unlisted = sorted(present - listed)
+    if unlisted:
+        raise ValueError(f"Samples in no split: {', '.join(unlisted)}")
+    return described
 
 
 @dataclass(frozen=True)
@@ -117,6 +164,10 @@ class PreparedDataset:
     def splits(self) -> dict[str, list[str]]:
         """Sample IDs by split."""
         return self._description["splits"]
+
+    def metadata(self, sample_id: str) -> dict[str, object]:
+        """Read one sample's metadata without loading its artifacts."""
+        return read_json(sample_directory(self.root, sample_id) / "metadata.json")
 
     def sample(self, sample_id: str) -> Sample:
         """Load one sample's references.
