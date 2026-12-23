@@ -68,6 +68,9 @@ run_all() {
       fi >> "$LOGS/$name.log" 2>&1 < /dev/null
     fi
     finished "$name" && $eval score "$run" >> "$LOGS/$name.log" 2>&1 < /dev/null
+    # Measurements grow by about 16 KB per second and would fill the box's disk in days.
+    # `gunzip` them before scoring a run again.
+    [ "$(state "$name")" = completed ] && find "$run" -name metrics.jsonl -exec gzip -f {} +
     say "$name ends: $(state "$name"), $(failures "$name") failed"
   done < "$BOX/order.txt"
 }
