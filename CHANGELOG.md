@@ -22,6 +22,19 @@ break interfaces.
 - `scripts/setup_berta.sh` installs Berta's environment and links the models on
   Linux and macOS, and `experiments/primock57/berta_smoke.toml` and
   `berta_full.toml` run PriMock57 with Scribnic's metrics.
+- ACI-BENCH, `scribe-eval prepare aci_bench`: 207 role-played visits with speaker
+  turns, full reference notes, the official splits `train`, `valid`, and `test1` to
+  `test3`, and each visit's subset in metadata. No audio. Its `aci` visits keep
+  their uncorrected ASR and list in `asr_corrections` what the corrected version
+  fixes. Its counts match the paper, and `rouge_1`, `rouge_2`, and `rouge_lsum`
+  reproduce the paper's scores on 61 published prediction files.
+- ACI-BENCH samples have `speaker_tags`: `ok`, `doubtful`, or `suspect`, by how many
+  of three language models found their speaker tags swapped. 167, 12, and 28 visits.
+- `where` in a dataset entry keeps the samples whose metadata has given values, as
+  in `where = { speaker_tags = "ok" }`, inside the split and before `ids`, `limit`,
+  or `fraction`. The manifest records it.
+- `rouge_lsum`, ROUGE-Lsum on notes, only when an experiment names it. It is there to
+  compare with ACI-BENCH's paper and joins no default group.
 - Facts as a dataset artifact, `facts.json`: what a consultation established, with
   severity when graded, and wrong claims a note must not make.
 - PriMock57 gets OmissionBench's audited facts for 53 of 57 consultations, downloaded
@@ -44,19 +57,6 @@ break interfaces.
 - The judge checks an answer's required keys and labels before caching it, so a bad
   answer fails once and the next try asks again. A reply with `null` content, usage,
   or choices fails cleanly instead of crashing.
-- ACI-BENCH, `scribe-eval prepare aci_bench`: 207 role-played visits with speaker
-  turns, full reference notes, the official splits `train`, `valid`, and `test1` to
-  `test3`, and each visit's subset in metadata. No audio. Its `aci` visits keep
-  their uncorrected ASR and list in `asr_corrections` what the corrected version
-  fixes. Its counts match the paper, and `rouge_1`, `rouge_2`, and `rouge_lsum`
-  reproduce the paper's scores on 61 published prediction files.
-- ACI-BENCH samples have `speaker_tags`: `ok`, `doubtful`, or `suspect`, by how many
-  of three language models found their speaker tags swapped. 167, 12, and 28 visits.
-- `where` in a dataset entry keeps the samples whose metadata has given values, as
-  in `where = { speaker_tags = "ok" }`, inside the split and before `ids`, `limit`,
-  or `fraction`. The manifest records it.
-- `rouge_lsum`, ROUGE-Lsum on notes, only when an experiment names it. It is there to
-  compare with ACI-BENCH's paper and joins no default group.
 
 ### Changed
 
