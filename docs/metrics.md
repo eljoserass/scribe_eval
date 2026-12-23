@@ -55,7 +55,7 @@ Wang et al.'s Table 2, the reference for what to measure.
 | Diarization | Confusion matrix | Planned |
 | Fluency | Perplexity (GPT-2) | Skipped for now: fluency isn't the risk in a clinical note |
 | Coherence | BERTScore | Done, with the `semantic` extra |
-| Clarity | Flesch reading ease | Done |
+| Clarity | Flesch reading ease | Done. No score in languages `textstat` has no formula for, such as Arabic |
 | Brevity | Compression ratio | Done. They don't define it; this is note words over conversation words |
 | Structuring | Structural precision/recall | Skipped: neither the paper nor its code defines it. Their judge rates structuring, planned below |
 | Relevance, completeness | ROUGE, BLEU, METEOR, BERTScore | Done |

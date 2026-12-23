@@ -1,6 +1,7 @@
 """Check metric values and, above all, how they aggregate."""
 
 import unittest
+from dataclasses import replace
 
 from scribe_eval.artifacts import DiarizedTranscript, Note, Segment, Transcript
 from scribe_eval.metrics import METRICS, resolve_metrics
@@ -241,6 +242,11 @@ class NoteQualityTests(unittest.TestCase):
             sample(),
         )
         self.assertGreater(easy.value, hard.value)
+
+    def test_reading_ease_skips_languages_without_a_formula(self):
+        arabic = replace(sample(), language="ar")
+        written = prediction(note=Note("المريض يعاني من صداع."))
+        self.assertIsNone(METRICS["flesch_reading_ease"].score(written, arabic))
 
 
 class DiarizationTests(unittest.TestCase):

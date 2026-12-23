@@ -10,6 +10,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 import textstat
+from textstat.backend.utils.constants import LANG_CONFIGS
 
 from ..types import Prediction, Requires, Sample, Score
 from .text import mean_values
@@ -46,8 +47,10 @@ class FleschReadingEase:
     version: int = 1
     requires: Requires = Requires(("note",))
 
-    def score(self, prediction: Prediction, sample: Sample) -> Score:
-        """Score a note with the formula for its language."""
+    def score(self, prediction: Prediction, sample: Sample) -> Score | None:
+        """Score a note with the formula for its language, if textstat has one."""
+        if sample.language not in LANG_CONFIGS:
+            return None
         textstat.set_lang(sample.language)
         value = textstat.flesch_reading_ease(prediction.artifacts["note"].text)
         return Score(self.name, float(value))
