@@ -26,6 +26,14 @@ metric or a whole group. Nothing here measures clinical safety yet.
 | `note_semantic` | `negbleurt` | `note` | `note` | Mean |
 | `link_correct` | `link`, `correct` | `note` | `note` | Mean |
 | `note_grounding` | `grounding` | `note` | `transcript` | Mean, pooled |
+| `facts` | `fact_coverage` | `note` | `facts` | Mean, pooled, by severity, share missing a critical fact |
+| `facts` | `transcript_fact_coverage` | `transcript` | `facts` | As above |
+| `note_review` | `listed_facts` | `note` | — | Mean, total |
+| `note_review` | `reported_missing` | `note` | — | Mean, total, share of listed |
+| `note_review` | `review_failed` | `note` | — | Mean, total |
+| `note_review` | `listed_fact_coverage`, `draft_fact_coverage` | `note` | `facts` | As `fact_coverage` |
+| `note_review` | `listed_fact_grounding` | `note` | `transcript` | Mean, pooled |
+| `note_review` | `missing_fact_precision`, `missing_fact_recall` | `note` | — | Mean, pooled, pooled counting only absent facts |
 | `resources` | `elapsed_seconds` | — | — | Mean, p95 |
 | `resources` | `real_time_factor` | — | `audio` | Global |
 | `resources` | `peak_rss_bytes` | — | — | Max |
@@ -106,6 +114,9 @@ their 0.33, so it isn't comparable across implementations.
   a pipeline doesn't report them. Memory is sampled RSS of the pipeline's processes,
   not the whole machine, and may double count shared pages. For Scribnic that includes
   the client, about 0.12 GB. Model loading is in `startup.jsonl`, not here.
+- **A reviewed note is one phase.** When a note step makes several calls, its seconds
+  and tokens are their sums, and its speeds come from the sums. `prompt_tokens` counts
+  the transcript once per call that includes it, even where the server reused it.
 - **Peak memory and order.** Unless `isolate_samples = true`, a sample inherits what
   earlier ones left, so peaks mix consultation length with order. The report's RAM
   start and end columns show what stayed.
@@ -131,6 +142,11 @@ counting as `NO`. Compare scores only between runs with the same judge.
 The judge is any OpenAI-compatible server, set in `[judge]`. It must be local unless
 `allow_remote = true`, since prompts contain clinical text. Answers are cached in
 `judge_cache.jsonl`, so `scribe-eval score` costs nothing the second time.
+
+`context_tokens` in `[judge]` is required: the server's context, in tokens. Ollama
+defaults to 4,096 and cuts longer prompts without an error, so the judge fails an
+answer whose prompt reached the limit. Set it to the server's real context; a larger
+number hides the cut. Answers that miss a required key or label aren't cached.
 
 ```bash
 llama-server -m Qwen3.5-4B-Q8_0.gguf --port 8090 --alias judge -c 16384 --cache-ram 0
@@ -162,6 +178,158 @@ grounding = supported facts / extracted facts
 - **Not validated.** Neither the prompts nor any judge model have been checked against
   human judgments. PriMock57's incorrect-statement annotations are the planned check.
 
+## Fact coverage
+
+`fact_coverage` names the facts of a consultation that a note leaves out or only half
+states. `transcript_fact_coverage` asks the same of a transcript. Both need facts in
+the dataset, such as PriMock57's from OmissionBench (see
+[datasets](datasets.md#facts-from-omissionbench)), and a judge.
+
+Why facts: the main failure of scribes is leaving things out, and judges asked "is
+anything missing?" score near chance on it, 0.50 to 0.63 in
+[OmissionBench](https://arxiv.org/abs/2608.31016). Listing the facts first and asking
+about each one recovers much of it.
+
+How it works: the judge reads the text, then up to 40 facts (`facts_per_call`),
+numbered and without their severity. It labels each one `full`, `partial` (something
+material lost or weakened, with a quote of what is there), or `absent`. The server
+enforces the labels; a missing or unknown one fails scoring. Wrong claims a note must
+not make are in the facts but not checked yet.
+
+```text
+coverage = facts stated in full / facts checked
+```
+
+A partly stated fact never counts as stated: a lost dose, a swapped drug, or a
+hardened hedge is what this metric exists to catch.
+
+- **The output is the list.** Each row of `scores.jsonl` names every `absent_facts`
+  and `partial_facts` entry with its text, and each partial one with its quote, or a
+  note that the quote isn't in the text. `missing_graded_critical` lists the facts
+  graded critical that aren't stated in full. `not_stated_ungraded` counts the rest
+  that have no grade: 79% of PriMock57's facts have none, so an empty critical list
+  never means nothing important is missing.
+- **Aggregates:** `mean` per sample; `stated`, `partial`, and `absent`, pooled over
+  facts; `critical_stated` and the like per severity; `missing_graded_critical`, the
+  share of samples with a graded critical fact that leave one not stated.
+- **Coverage doesn't rank scribes.** Fact sheets are fine-grained, about 38 facts per
+  PriMock57 consultation, and a good note leaves many out on purpose. Low coverage
+  on a real note often means the list is finer than any note, not that the note is
+  bad. Read the named facts.
+- **Prompts** adapt OmissionBench's `pipeline_check_tri` from commit `bd64b4e` of
+  [their harness](https://github.com/composo-ai/omission-bench) (MIT, Composo
+  Limited; license in `metrics/assets/omissionbench/`). The instructions are theirs,
+  verbatim for notes; the answer adds the quotes. For transcripts the wording says
+  transcript, and the transcript comes first so a server can reuse it.
+- **What differs from their pipeline:** facts come from the published sheet instead
+  of their extraction and audit stages; there is no second look, since nothing can
+  check that a rescuing quote carries the fact's own content; any bad answer fails.
+- **Languages.** Facts are English. Text in another language still scores, with
+  `checked: false` in the manifest; Spanish was checked only as below.
+- **Judge context.** The longest PriMock57 prompt is a transcript with 40 facts,
+  about 6,000 tokens. Set `context_tokens`; see [the judge](#link-and-correct).
+- **Output length.** Set `max_tokens` in `[judge.options]`, so a call that never stops
+  ends as a failed answer.
+
+### Checked
+
+On public data, through `claude -p` (effort low, sampling not fixable) behind a
+loopback adapter speaking the OpenAI protocol. Items and success rules were fixed
+before judging; a token budget limited how many ran.
+
+| Check | `claude-haiku-5-5` | `claude-opus-5-5` |
+| --- | --- | --- |
+| 15 changes planted in 2 Spanish transcripts of PriMock57 consultations: named partial or absent, and stated in the clean transcript | 9/15 | 13/15 |
+| Facts named partial or absent on the 2 clean transcripts | 14/75 (19%) | 2/75 (3%) |
+| Agreement between the two, all 150 verdicts | 124/150 | |
+| OmissionBench's PriMock57 complete omissions, 7 pairs from the first 4 consultations by ID: removed fact named partial or absent | 7/7 | 7/7 |
+| Same errored notes with a graded critical fact not stated | 3/7 | 3/7 |
+| Their clean twins with a graded critical fact not stated | 1/4 | 0/4 |
+| Facts named partial or absent on those clean twins | 20/175 (11%) | 14/175 (8%) |
+| Agreement between the two on those 11 notes | 453/476 | |
+
+The rule fixed beforehand, at least 12 of 15 changes and at most 10% of clean facts,
+is met by Opus and not by Haiku. Opus missed "non-smoker" becoming "ex-smoker" and
+the A&E instruction becoming an urgent appointment; Haiku missed those and four more.
+
+So the result depends on the judge. Use one at the level of Opus 5.5, name it beside
+every result, and never compare coverage from different judges. These 15 changes also
+led to the three-way answers, so they are not an independent test of them.
+
+Version 1, with a binary check and a second look, ran 19 of 40 sampled OmissionBench
+pairs, in consultation ID order until the budget ran out, with Haiku. It flagged 9
+errored notes, against 6 for their pipeline's released verdicts on the same pairs:
+5 against 2 discordant pairs, exact McNemar p = 0.45, with different judges, so no
+difference is shown. On real PriMock57 notes it gave 71% coverage to 4 clinician
+notes and 70% to 4 notes from a small local model.
+
+Not checked: other judges, other languages, other datasets, agreement with
+clinicians, and whether 40 facts per call changes three-way answers. Asked twice about
+18 notes of 3 PriMock57 consultations, in English and Spanish, Opus changed 28 of 678
+answers (4%). Haiku, asked twice about 2 notes, changed 16 of 69. For the binary check of version 1, asking about one fact
+per call changed 2 of 20 answers, and repeating the grouped call changed none.
+
+## Note review
+
+Some workflows review their own note: the model lists the facts of the consultation,
+looks for each one in its draft, and adds or reports the ones it doesn't find. These
+metrics tell which part of that works. They read `Note.review`, which today only
+Scribnic fills in.
+
+| Question | Metric | Judge |
+| --- | --- | --- |
+| How many facts did the model list? | `listed_facts` | No |
+| How many did it say were missing? | `reported_missing` | No |
+| Did the review break, leaving the draft as the note? | `review_failed` | No |
+| Does its list hold the dataset's facts? | `listed_fact_coverage` | Yes |
+| Did the transcript say what it listed? | `listed_fact_grounding` | Yes |
+| How complete was the note before the review? | `draft_fact_coverage` | Yes |
+| When it says a fact is missing, is it? | `missing_fact_precision` | Yes |
+| Of the listed facts really missing, how many did it report? | `missing_fact_recall` | Yes |
+
+Example: the model lists 30 facts and reports 4. The judge finds that the draft lacks
+6 of the 30, and that 3 of those were reported. Precision is 3/4 and recall 3/6. A
+doctor shown those 4 warnings would read one for nothing and not hear of 3 facts.
+
+- **What the review changed** is `fact_coverage` minus `draft_fact_coverage`, over the
+  same notes and with the same `facts_per_call`. Read it with `grounding` and
+  `note_words`: a review can also add invented facts, or just length.
+- **Really missing** means the draft states the fact only in part or not at all, as
+  the judge labels it for `fact_coverage`. `pooled_absent_only` is the same share when
+  a partly stated fact doesn't count as missing.
+- **Precision and recall are two metrics** because a note can have one and not the
+  other. With nothing reported there is no precision, so that note gets no
+  `missing_fact_precision`; if the draft did lack facts, its `missing_fact_recall` is
+  0. A draft that lacks none has no recall. Their `n` can differ, so read both.
+  They ask the same questions about every listed fact, and the judge's cache answers
+  the second one for free. The details of each row hold both shares when they exist,
+  the `wrong_warnings`, and the `unreported_facts`.
+- **Recall stops at the list.** A fact the model never listed can't be reported, and
+  neither share sees it. `listed_fact_coverage` does.
+- **A right warning can be about an invented fact,** since an invented fact is missing
+  from the draft too. `listed_fact_grounding` tells how often the list invents.
+- **Aggregates:** `mean` weighs each note equally; `pooled` weighs each fact;
+  `reported` and `missing` are the facts `pooled` divides by. For the counts, `total`
+  adds up all notes, the `mean` of `review_failed` is the share that failed, and
+  `share_of_listed` is every reported fact over every listed one.
+- **Who gets a score.** A note without a review gets none, so asking for the group on
+  a workflow that doesn't review is harmless. `revise` lists no facts, only `check`
+  reports missing ones, and `facts_first` has no draft. An empty list from a review that finished is a real
+  answer: 0 listed, 0 coverage. A review that broke before giving its list, or before
+  finishing its check, gets no score there instead of a 0, and shows in
+  `review_failed`.
+- **What the group needs.** A `[judge]`, and a dataset with facts and transcripts.
+  Without them, name the metrics that can run: the three counts need neither.
+- **Settings.** All but `listed_fact_grounding` and the counts take `facts_per_call`.
+  Prompts are those of [fact coverage](#fact-coverage) and [grounding](#grounding),
+  unchanged. The list is judged as if it were a note, with one fact per line.
+- **The judge is a model, and so is the source of the facts.** Results change with the
+  judge. The dataset's facts were written by a model and audited by models, with one
+  physician reviewing samples (see [datasets](datasets.md#facts-from-omissionbench)).
+  Nothing here is agreement with a clinician.
+- **Not checked.** The judge has not been tried on lists of facts, nor on facts a
+  small model wrote; the checks above are on notes and transcripts with the
+  dataset's facts. Only unit tests with a scripted judge cover these metrics.
 
 ## Model metrics
 
@@ -302,7 +470,7 @@ Published metrics first; anything adapted says so.
 | Medication | Drugs, doses, and coherence, with severity | Rules and a judge | TEME, AAMAS 2026 |
 | Timestamps | Boundary error against reference times, within a tolerance | Predicted segments | DER collars, forced-alignment work |
 | Judge | The 13 dimensions, in both modes | Validated local LLM | ADS_evaluation |
-| Omissions | Facts the transcript establishes, graded by severity, each checked against the note; flag a note missing a critical one | A judge | [OmissionBench](https://arxiv.org/abs/2608.31016); MED-OMIT |
+| Omissions | Facts for datasets without an answer key: extracted from the transcript, audited, and graded, for `fact_coverage` | A judge | [OmissionBench](https://arxiv.org/abs/2608.31016); MED-OMIT |
 | Facts | Coverage, omission, contradiction against the reference note, then unmatched facts checked against the transcript | A judge | [Latif et al. 2026](https://proceedings.mlr.press/v333/latif26a.html) |
 | Sections | Reference-based metrics per section, as ACI-BENCH scores its four divisions | Section detection, as ACI-BENCH does with regular expressions | ACI-BENCH, CliniKnote |
 | ASR severity | Medication, dose, and consistency errors graded none, minor, or major | A judge | TEME, AAMAS 2026 |

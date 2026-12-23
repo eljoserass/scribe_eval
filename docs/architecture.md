@@ -59,8 +59,9 @@ fails validation with the fields or values that exist.
 
 ## Data structures
 
-`artifacts.py` defines `AudioFile`, `Transcript`, `DiarizedTranscript`, and `Note`,
-with plain JSON forms. See `types.py` for the rest.
+`artifacts.py` defines `AudioFile`, `Transcript`, `DiarizedTranscript`, `Note`, and
+`Facts`, with plain JSON forms. Facts only come from datasets. See `types.py` for
+the rest.
 
 ```python
 class Sample:
@@ -204,7 +205,7 @@ validate the harness and the pipeline. They say nothing about quality in Spanish
 
 ```text
 src/scribe_eval/
-├── artifacts.py      # audio, transcripts, notes
+├── artifacts.py      # audio, transcripts, notes, facts
 ├── types.py          # Sample, Prediction, Requires, Score, Metric
 ├── config.py         # TOML → ExperimentConfig
 ├── selection.py      # split, where, limit, fraction, ids → sample IDs
@@ -233,6 +234,7 @@ src/scribe_eval/
 ├── datasets/
 │   ├── prepared.py   # common format and its loader
 │   ├── primock57.py  # converter
+│   ├── omissionbench.py  # fact sheets for PriMock57 and ACI-Bench
 │   └── teme.py       # converter; also builds the smoke dataset
 └── metrics/
     ├── transcription.py
@@ -244,6 +246,8 @@ src/scribe_eval/
     ├── note_format.py
     ├── link_correct.py
     ├── grounding.py  # note facts against the transcript
+    ├── facts.py      # dataset facts against a note or transcript
+    ├── note_review.py  # a pipeline's own review of its note
     ├── resources.py
     ├── text.py       # normalization
     ├── whisper_normalizers/  # Whisper's, verbatim, MIT

@@ -6,9 +6,19 @@ from ..judge import Asker
 from ..types import Metric
 from .clinical_bertscore import ClinicalBertScore
 from .diarization import DiarizationErrorRate, JaccardErrorRate
+from .facts import FactCoverage
 from .grounding import Grounding
 from .link_correct import LinkCorrect
 from .note_format import CompressionRatio, FleschReadingEase, NoteWords
+from .note_review import (
+    DraftFactCoverage,
+    ListedFactCoverage,
+    ListedFactGrounding,
+    ListedFacts,
+    MissingFacts,
+    ReportedMissing,
+    ReviewFailed,
+)
 from .overlap import Bleu, Levenshtein, Meteor, Rouge
 from .resources import (
     ElapsedSeconds,
@@ -51,6 +61,16 @@ _ALL: tuple[Metric, ...] = (
     LinkCorrect("link"),
     LinkCorrect("correct"),
     Grounding(),
+    FactCoverage("fact_coverage", "note"),
+    FactCoverage("transcript_fact_coverage", "transcript"),
+    ListedFacts(),
+    ReportedMissing(),
+    ReviewFailed(),
+    ListedFactCoverage(),
+    ListedFactGrounding(),
+    DraftFactCoverage(),
+    MissingFacts("missing_fact_precision"),
+    MissingFacts("missing_fact_recall"),
     ElapsedSeconds(),
     RealTimeFactor(),
     PeakMemory(),

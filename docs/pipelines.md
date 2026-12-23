@@ -36,6 +36,8 @@ PipelineResult(
 
 - Convert to and from `scribe_eval.artifacts`. Keep your own types inside your code.
 - Return only what you produced, never the input.
+- If your pipeline reviews its own note, describe it in `Note.review`, a `NoteReview`.
+  It unlocks the [`note_review`](metrics.md#note-review) metrics.
 - A failure is a result: return `status="error"` with the artifacts you have and the
   message. Exceptions are for things that should stop the whole run.
 - `output_directory` is yours for anything worth keeping.
