@@ -50,7 +50,9 @@ def _fail(error: Exception) -> typer.Exit:
 
 @app.command()
 def prepare(
-    name: Annotated[str, typer.Argument(help="Dataset: primock57, teme, or smoke")],
+    name: Annotated[
+        str, typer.Argument(help="Dataset: aci_bench, primock57, teme, or smoke")
+    ],
     *,
     source: Annotated[Path | None, typer.Option(help="Local raw data")] = None,
     sample_id: Annotated[
@@ -67,7 +69,8 @@ def prepare(
         )
     except (ValueError, OSError) as error:
         raise _fail(error) from error
-    print(f"{dataset.name}: {len(dataset.splits['all'])} samples in {dataset.root}")
+    counts = ", ".join(f"{split} {len(ids)}" for split, ids in dataset.splits.items())
+    print(f"{dataset.name} in {dataset.root}, samples by split: {counts}")
 
 
 @app.command()

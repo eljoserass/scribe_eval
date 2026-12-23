@@ -80,6 +80,21 @@ class NoteTests(unittest.TestCase):
         score = METRICS["rouge_l"].score(prediction(note=note), sample(note=note))
         self.assertEqual(score.value, 1.0)
 
+    def test_rouge_lsum_matches_line_by_line(self):
+        # Both lines are in the reference, in the other order. The longest common
+        # subsequence of the whole note keeps one line; per line, both match.
+        generated = prediction(note=Note("c d\na b"))
+        reference = sample(note=Note("a b\nc d"))
+        self.assertEqual(METRICS["rouge_l"].score(generated, reference).value, 0.5)
+        self.assertEqual(METRICS["rouge_lsum"].score(generated, reference).value, 1.0)
+
+    def test_rouge_lsum_is_only_run_by_name(self):
+        for group in ("note_reference", "note_semantic", "note_format"):
+            self.assertNotIn("rouge_lsum", [m.name for m in resolve_metrics([group])])
+        self.assertEqual(
+            [m.name for m in resolve_metrics(["rouge_lsum"])], ["rouge_lsum"]
+        )
+
 
 class ResourceTests(unittest.TestCase):
     def test_real_time_factor_only_applies_to_audio_input(self):
