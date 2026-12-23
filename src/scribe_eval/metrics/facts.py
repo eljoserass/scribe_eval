@@ -39,7 +39,7 @@ _TEMPLATE_FIELDS = re.compile(r"\{(note|facts_block)\}")
 # The judge's labels, and what this metric calls them.
 _OUTCOMES = {"full": "stated", "partial": "partial", "absent": "absent"}
 # About one call per PriMock57 note, as OmissionBench asks about all facts at once.
-_DEFAULT_FACTS_PER_CALL = 40
+DEFAULT_FACTS_PER_CALL = 40
 
 
 @lru_cache(maxsize=None)
@@ -139,6 +139,8 @@ def judge_facts(
 ) -> list[Verdict]:
     """Ask the judge about every fact, a batch at a time, with the text first.
 
+    An empty text states nothing, so every fact is absent and nobody is asked.
+
     Args:
         judge: Asks the model; failures raise.
         text: What is scored, a note or a transcript.
@@ -152,6 +154,8 @@ def judge_facts(
     Raises:
         ValueError: If any answer is invalid.
     """
+    if not text.strip():
+        return [Verdict(fact, "absent") for fact in facts]
     template = _template(_PROMPT_FILES[kind])
     verdicts = []
     for batch in _batches(facts, size):
@@ -159,6 +163,36 @@ def judge_facts(
         answer = judge.ask(prompt, _schema(_keys(batch)))
         verdicts += _verdicts(answer, batch, text)
     return verdicts
+
+
+def read_facts_per_call(
+    metric: str, settings: dict[str, object], *, default: int
+) -> int:
+    """Read `[metric_settings]` for a metric whose only setting is `facts_per_call`.
+
+    Raises:
+        ValueError: If a setting is unknown or out of range.
+    """
+    unknown = set(settings) - {"facts_per_call"}
+    if unknown:
+        raise ValueError(f"Unknown settings for {metric}: {sorted(unknown)}")
+    size = settings.get("facts_per_call", default)
+    if not isinstance(size, int) or size < 1:
+        raise ValueError("facts_per_call must be a positive integer.")
+    return size
+
+
+def describe_fact_check(language: str, *, facts_per_call: int) -> dict[str, object]:
+    """Record how facts are checked, and whether the language was ever checked.
+
+    Fact lists are English so far. Text in another language still scores, but it was
+    checked only on a few Spanish transcripts.
+    """
+    return {
+        "prompts": "adapted from OmissionBench bd64b4e pipeline_check_tri",
+        "facts_per_call": facts_per_call,
+        "checked": language == "en",
+    }
 
 
 def _text(prediction: Prediction, kind: ArtifactKind) -> str:
@@ -228,7 +262,7 @@ class FactCoverage:
     group: str = "facts"
     version: int = 2
     judge: Asker | None = None
-    facts_per_call: int = _DEFAULT_FACTS_PER_CALL
+    facts_per_call: int = DEFAULT_FACTS_PER_CALL
 
     @property
     def requires(self) -> Requires:
@@ -245,28 +279,19 @@ class FactCoverage:
         Raises:
             ValueError: If a setting is unknown or out of range.
         """
-        unknown = set(settings) - {"facts_per_call"}
-        if unknown:
-            raise ValueError(f"Unknown settings for {self.name}: {sorted(unknown)}")
-        size = settings.get("facts_per_call", self.facts_per_call)
-        if not isinstance(size, int) or size < 1:
-            raise ValueError("facts_per_call must be a positive integer.")
+        size = read_facts_per_call(self.name, settings, default=self.facts_per_call)
         return replace(self, facts_per_call=size)
 
     def describe(self, language: str) -> dict[str, object]:
-        """Record the settings, and whether the language was ever checked.
+        """Record the settings, and whether the language was ever checked."""
+        return describe_fact_check(language, facts_per_call=self.facts_per_call)
 
-        Fact lists are English so far. Text in another language still scores, but
-        it was checked only on a few Spanish transcripts.
-        """
-        return {
-            "prompts": "adapted from OmissionBench bd64b4e pipeline_check_tri",
-            "facts_per_call": self.facts_per_call,
-            "checked": language == "en",
-        }
+    def text(self, prediction: Prediction) -> str | None:
+        """Return the text to check, or None when this prediction has none."""
+        return _text(prediction, self.kind)
 
     def score(self, prediction: Prediction, sample: Sample) -> Score | None:
-        """Check the sample's facts; a sample without facts gets no score.
+        """Check the sample's facts; without facts or a text there is no score.
 
         Raises:
             ValueError: If the judge gives an invalid answer.
@@ -274,10 +299,15 @@ class FactCoverage:
         facts = sample.artifacts.get("facts")
         if not isinstance(facts, Facts) or not facts.must_say():
             return None
-        checked = facts.must_say()
-        text = _text(prediction, self.kind)
+        text = self.text(prediction)
+        if text is None:
+            return None
         verdicts = judge_facts(
-            self.judge, text, checked, kind=self.kind, size=self.facts_per_call
+            self.judge,
+            text,
+            facts.must_say(),
+            kind=self.kind,
+            size=self.facts_per_call,
         )
         details = _details(verdicts)
         return Score(self.name, details["stated"] / details["facts"], details)
