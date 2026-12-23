@@ -9,6 +9,7 @@ from ...artifacts import (
     AudioFile,
     DiarizedTranscript,
     Note,
+    NoteReview,
     Segment,
     Transcript,
 )
@@ -32,10 +33,28 @@ def to_scribnic(artifact: Artifact) -> scribnic.Artifact:
     return scribnic.Note(artifact.text)
 
 
+def _note(note: scribnic.Note) -> Note:
+    """Convert a note with its review."""
+    # Scribnic releases before note reviews have no such attribute: no review.
+    review = getattr(note, "review", None)
+    if review is None:
+        return Note(note.text)
+    return Note(
+        note.text,
+        NoteReview(
+            review.method,
+            tuple(review.facts),
+            tuple(review.missing),
+            review.draft,
+            review.error,
+        ),
+    )
+
+
 def from_scribnic(artifact: scribnic.Artifact) -> Artifact:
     """Convert an output from Scribnic."""
     if isinstance(artifact, scribnic.Note):
-        return Note(artifact.text)
+        return _note(artifact)
     if isinstance(artifact, scribnic.AudioFile):
         return AudioFile(artifact.path)
     if isinstance(artifact, scribnic.DiarizedTranscript):

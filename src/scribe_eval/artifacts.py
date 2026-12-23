@@ -80,11 +80,36 @@ class DiarizedTranscript:
         )
 
 
+ReviewMethod: TypeAlias = Literal["facts_first", "check", "revise"]
+
+
+@dataclass(frozen=True)
+class NoteReview:
+    """How a pipeline reviewed its own note, and what it found.
+
+    Attributes:
+        method: `facts_first` lists the facts and then writes the note; `check` lists
+            them after writing and looks for each one in the draft; `revise` asks for
+            a second version without a list.
+        facts: Facts the model listed from the transcript.
+        missing: Listed facts it didn't find in its draft, for `check`.
+        draft: The note before the review, or None when there was none.
+        error: Why the review stopped, or None. The note is then the draft.
+    """
+
+    method: ReviewMethod
+    facts: tuple[str, ...] = ()
+    missing: tuple[str, ...] = ()
+    draft: str | None = None
+    error: str | None = None
+
+
 @dataclass(frozen=True)
 class Note:
-    """A clinical note."""
+    """A clinical note, and the pipeline's own review of it, if it did one."""
 
     text: str
+    review: NoteReview | None = None
     kind: ClassVar[ArtifactKind] = "note"
 
 
@@ -179,6 +204,23 @@ def _facts_from_json(data: dict) -> Facts:
     )
 
 
+def _note_from_json(data: dict) -> Note:
+    """Rebuild a note. Notes saved before reviews existed have no `review` key."""
+    review = data.get("review")
+    if review is None:
+        return Note(data["text"])
+    return Note(
+        data["text"],
+        NoteReview(
+            review["method"],
+            tuple(review["facts"]),
+            tuple(review["missing"]),
+            review["draft"],
+            review["error"],
+        ),
+    )
+
+
 def load_artifact(path: Path) -> Artifact:
     """Read an artifact from JSON.
 
@@ -188,7 +230,7 @@ def load_artifact(path: Path) -> Artifact:
     data = json.loads(path.read_text(encoding="utf-8"))
     kind = data.get("kind")
     if kind == "note":
-        return Note(data["text"])
+        return _note_from_json(data)
     if kind == "facts":
         return _facts_from_json(data)
     if kind == "audio":

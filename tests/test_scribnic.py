@@ -6,6 +6,7 @@ when it is missing. A broken installation still fails.
 
 import tempfile
 import unittest
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 try:
@@ -20,7 +21,13 @@ from scribnic.artifacts import StepOutput, StepRecord
 from scribnic.config import ModelConfig, RuntimeConfig, StepConfig, WorkflowConfig
 
 from scribe_eval import run_experiment
-from scribe_eval.artifacts import DiarizedTranscript, Segment, Transcript
+from scribe_eval.artifacts import (
+    DiarizedTranscript,
+    Note,
+    NoteReview,
+    Segment,
+    Transcript,
+)
 from scribe_eval.pipelines.scribnic import ScribnicPipeline
 from scribe_eval.pipelines.scribnic.conversion import from_scribnic, to_scribnic
 from scribe_eval.pipelines.scribnic.telemetry import (
@@ -129,6 +136,30 @@ class TelemetryTests(unittest.TestCase):
             ],
         )
 
+    def test_a_reviewed_step_reports_its_sums_once(self):
+        # Metadata of a step with several passes: sums, and a list of passes.
+        passes = [
+            {
+                "name": name,
+                "seconds": 1.0,
+                "usage": {"prompt_tokens": 50, "completion_tokens": 10},
+                "timings": {
+                    "prompt_ms": 1000.0,
+                    "predicted_ms": 500.0,
+                    "prompt_per_second": 50.0,
+                    "predicted_per_second": 20.0,
+                },
+            }
+            for name in ("facts", "note")
+        ]
+        plain = result()
+        speech, note = plain.steps
+        reviewed = replace(note, metadata={**note.metadata, "passes": passes})
+        self.assertEqual(
+            sample_telemetry(replace(plain, steps=(speech, reviewed))),
+            sample_telemetry(plain),
+        )
+
     def test_round_trips_through_a_row(self):
         telemetry = sample_telemetry(result())
         self.assertEqual(SampleTelemetry.from_dict(telemetry.to_dict()), telemetry)
@@ -177,6 +208,27 @@ class MemorySeriesTests(unittest.TestCase):
         self.assertEqual(series[0].bytes, (1, 2))
 
 
+@dataclass(frozen=True)
+class ScribnicReview:
+    """The review Scribnic attaches to a note, written out here.
+
+    The Scribnic these tests run with may not have it yet.
+    """
+
+    method: str
+    facts: tuple[str, ...] = ()
+    missing: tuple[str, ...] = ()
+    draft: str | None = None
+    error: str | None = None
+
+
+@dataclass(frozen=True)
+class ReviewedNote(scribnic.Note):
+    """A Scribnic note with the review attribute."""
+
+    review: ScribnicReview | None = None
+
+
 class ConversionTests(unittest.TestCase):
     def test_transcripts_survive_the_round_trip(self):
         segment = Segment("hola", "S1", 0.0, 1.0, "doctor")
@@ -184,6 +236,18 @@ class ConversionTests(unittest.TestCase):
         self.assertEqual(from_scribnic(to_scribnic(diarized)), diarized)
         plain = Transcript((Segment("hola", start=0.0, end=1.0),))
         self.assertEqual(from_scribnic(to_scribnic(plain)), plain)
+
+    def test_a_note_without_the_review_attribute_has_no_review(self):
+        # What Scribnic returned before note reviews.
+        self.assertEqual(from_scribnic(scribnic.Note("n")), Note("n"))
+
+    def test_a_note_review_is_kept_field_by_field(self):
+        review = ScribnicReview("check", ("a", "b"), ("b",), "draft", "stopped")
+        converted = from_scribnic(ReviewedNote("n", review))
+        expected = NoteReview("check", ("a", "b"), ("b",), "draft", "stopped")
+        self.assertEqual(converted, Note("n", expected))
+        self.assertIsInstance(converted.review, NoteReview)
+        self.assertEqual(from_scribnic(ReviewedNote("n")), Note("n"))
 
 
 class PipelineTests(unittest.TestCase):
