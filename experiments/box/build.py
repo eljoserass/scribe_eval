@@ -138,6 +138,7 @@ def note(
     *,
     source: str = "transcript",
     visit: bool = False,
+    style: str = "",
     needs: str = "-",
     split: str = "all",
 ) -> None:
@@ -175,14 +176,14 @@ cache-ram = 0
     if model.startswith("lfm3"):
         workflow += "jinja = true\ncontext-shift = false\ntemp = 0.0\ntop-k = 50\ntop-p = 1.0\nmin-p = 0.0\nreasoning-budget = 0\n"
     experiment(
-        f"{dataset}{speakers}-note-{model}",
+        f"{dataset}{speakers}-note-{model}" + (f"-{style}" if style else ""),
         dataset,
         source,
         NOTE_METRICS + (["rouge_lsum"] if visit else []),
         workflow,
         split=split,
         needs=needs,
-        prompt=f"visit_{language}.md" if visit else f"soap_{language}.md",
+        prompt=f"{style or ('visit' if visit else 'soap')}_{language}.md",
     )
 
 
@@ -207,6 +208,12 @@ def main() -> None:
     # Does it help to know who speaks?
     for writer in BEST_NOTES:
         note("primock57", "en", writer, source="diarized_transcript")
+
+    # Other ways of asking: like a doctor's own note, the same with an invented example,
+    # and SOAP with a list of what goes in each section.
+    for style in ("gp", "gp_example", "soap_checklist"):
+        for writer in BEST_NOTES:
+            note("primock57_text", "en", writer, style=style)
 
     # 2. The same consultations translated: text only.
     for language, dataset in (("es", "primock57_es"), ("ar", "primock57_ar")):

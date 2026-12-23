@@ -8,6 +8,7 @@ experiment at a time, for as many days as it takes.
 | Speech | PriMock57 (57, English, recorded people), TEME (90, Spanish, synthetic voices) | Nemotron, Whisper small, Qwen3-ASR 0.6B. The last two also with a sentence of context, and with context plus 30 common medicines. Whisper large v3 turbo on a few cases |
 | Notes from the reference text | PriMock57 in English, Spanish and Egyptian Arabic; ACI-BENCH `test1` in English and, once uploaded, translated | Bonsai 2B and 4B, Qwen3.5 0.8B and 4B, LFM3 1.7B |
 | Notes from what each engine heard | PriMock57 | Bonsai 2B and 4B, Qwen3.5 4B |
+| Other prompts | PriMock57 | The same three, with `gp`: a GP's own short note; `gp_example`: the same with one invented example; `soap_checklist`: SOAP with what goes in each section |
 | Notes knowing who speaks | PriMock57 | The same three |
 
 Each recording is transcribed once. `data.py heard` turns a finished speech run into a
@@ -41,6 +42,8 @@ one consultation of each experiment without touching the real queue.
 - ROUGE and similar measures compare words, not clinical truth. They miss a wrong dose.
 - PriMock57's notes are short and free-form, while the prompt asks for SOAP. Compare
   models with each other, not with published numbers.
+- Look for heels and plantar fasciitis in the `gp_example` notes: they are the example's,
+  and no PriMock57 note has them.
 - No clinician has checked the translations or the Arabic prompts.
 - Notes from the reference text have no speakers, like Scribnic's live page. ACI-BENCH
   keeps them.

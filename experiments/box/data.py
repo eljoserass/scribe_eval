@@ -58,7 +58,8 @@ def translated(rows: Path, name: str, split: str) -> None:
         name,
         {
             "version": entries[0]["source_revision"],
-            "language": entries[0]["language"],
+            # Metrics choose their rules by "es", not "es-ES".
+            "language": entries[0]["language"].split("-")[0],
             "license": "CC-BY-4.0",
             "source": "machine translation of the original dataset",
         },
